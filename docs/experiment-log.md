@@ -16,7 +16,8 @@ official `nethackers eval` on the pinned image.
 | ppo-gru-official | exported NumPy bot | `nethackers eval` via podman, pinned arena image, val-dwa-law-fem | 15 episodes | 0.00205 mean | 1.13 | 2/15 reached Dlvl:2 (trajectories 6 and 11), 4 starved, the rest died on depth 1 |
 | ppo-gru-shaping50 | exported NumPy bot | GRU + progress shaping 50; official `nethackers eval` via podman | 2,000,000 trained; 15 episodes evaluated | 0.00363 mean (0.01848 max) | 1.20 | best learned policy so far: trajectory 6 reached Dlvl:3, trajectories 1 and 7 reached Xp:2; training rollouts reached depth 6 |
 | ppo-gru-shaping50-rerun | exported NumPy bot | same command, after the weights were lost to a workspace reset | 2,000,000 trained; 15 episodes evaluated | 0.00123 mean (0.01848 max) | 1 | same config, one Xp:2 seed; shows that scores at this capability level vary substantially between runs. Current submission. |
-| ppo-gru-curriculum | AscenderNet | shaping 50, movement-only actions for the first half, then the full set | 2M planned | pending | pending | testing whether the 121-action space is the bottleneck |
+| ppo-gru-curriculum | exported NumPy bot | shaping 50, movement-only actions for the first half, then the full set; official eval | 2,000,000 trained; 15 episodes evaluated | 0.00103 mean (0.01539 max) | 1.07 | training rollouts reached depth 5, but only one eval seed descended; no better than the submission, so not promoted |
+| ppo-gru-noop01 | AscenderNet | resumed from shaping50 with the no-op penalty raised from 0.01 to 0.1 | 2M planned | pending | pending | targets the observed 54-60% no-op action rate |
 | ppo-gru-decay | AscenderNet | resumed from shaping50, exploration bonus decayed to 0 over the first half | 1.7M before crash | 0.0000 at 409k, 819k and 1.64M evals | 1 | no improvement; the run died on a workspace reset |
 
 ## Observations
