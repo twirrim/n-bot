@@ -188,10 +188,18 @@ Mixture-of-experts did not help at this scale: 4 experts with top-2 routing
 at depth 3 in training and mean depth 1.10, and its expert entropy stayed at
 1.34 against a maximum of ln 4 = 1.386. The routing stayed near-uniform --
 load balancing worked, but no specialisation emerged, so the extra 292k
-parameters bought nothing measurable. The next run adds a dense depth/XP term
-to the shaping potential, because the official progress metric is flat on
-Dlvl:1 until the first milestone and therefore provides no gradient during the
-opening level.
+parameters bought nothing measurable.
+
+A dense depth/XP term on the shaping potential was also no better: max depth
+3, mean depth peak 1.16, zero at all four internal evals, and the same late
+no-op collapse. It was meant to fix the flat gradient on Dlvl:1 (the official
+metric is 0 until the first milestone), but the training reward rose while the
+evaluated behaviour did not change. Across the shaping, curriculum, no-op,
+gamma, MoE and dense-potential runs, only the gamma change produced a non-zero
+internal eval and a higher official score (0.00240). At 2M transitions per
+candidate, the remaining bottlenecks look structural -- exploration, survival
+and long-horizon credit assignment -- rather than a matter of another reward
+term or routing variant.
 
 Overall, the learned policy reliably acquires exploration and movement, and
 occasionally descends two or three levels, but it does not yet survive or
