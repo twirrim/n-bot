@@ -68,18 +68,20 @@ nethackers eval ./learned-ascender --objective val-dwa-law-fem
   turns, but never descended past depth 1 (official progress 0). The
   symbolic AutoAscend baseline averages 0.090 progress and depth 3.7 over
   the same 15 local seeds, so the gap is real and large.
-- A GRU-memory ablation is the current experiment. See
-  `docs/experiment-log.md` and `docs/technical-report.md`.
+- A GRU-memory policy is now the submission. See `docs/experiment-log.md`
+  and `docs/technical-report.md` for the ablation table.
 - Official `nethackers eval` runs on this host through rootless podman
-  against the pinned arena image. The first official run (a 409k-step GRU
-  snapshot) scored mean progress 0.00123 over the 15 val-dwa-law-fem seeds.
-- The strongest learned policy so far (GRU with progress shaping 50) scored
-  **0.00363** officially: one seed reached Dlvl:3 and two more reached Xp:2.
-  These weights are the current submission.
-- The local harness reproduces official episodes exactly: seed index 6 of
-  that run gave progress 0.018478, 972 turns and "killed by a fox" both
-  locally and in the container. `scripts/local_batch.py` now uses the same
-  seed namespace (`trajectory_spec("public", "local", i)`) as the evaluator.
+  against the pinned arena image.
+- Best learned result so far: **0.00363** officially (GRU, progress shaping
+  50; one seed Dlvl:3, two Xp:2). That checkpoint was lost in a workspace
+  reset. The same command re-run scored 0.00123 (one Xp:2 seed), which is
+  the current committed submission; the difference is run-to-run variance.
+- A movement-first action curriculum scored 0.00103 officially and was not
+  promoted. A higher no-op penalty experiment is running.
+- Local batches use the same seed namespace
+  (`trajectory_spec("public", "local", i)`) as the evaluator, but per-seed
+  local and official outcomes can diverge; the pinned-image eval is the
+  authority.
 
 ## Design notes
 
