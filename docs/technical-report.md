@@ -69,9 +69,13 @@ image (section 8).
 | seed 0, val-dwa-law-fem | 2,000 | 2,011 | 1 | 0.0208 | Xp:3 | survived the slice |
 | seed 0, val-dwa-law-fem | 20,010 | 17,105 | 1 | 0.0369 | Xp:6 | killed by a homunculus (50 s) |
 
-This is a reference point, not an official score: the 15-seed public batch
-must be run on the pinned image for that. It does show the local harness is
-faithful and that a strong symbolic player also has bad early seeds.
+Those slices are a reference point, not an official score. The full 15-seed
+batch has since been run officially on the pinned arena image (rootless
+podman, `nethackers eval autoascend --objective val-dwa-law-fem`): **mean
+progress 0.1122**, median 0.117, max 0.2548, mean depth 4.33 (max 11), mean
+27,410 turns, and all 15 episodes completed. That supersedes the earlier
+local 0.0904 figure and is the number every learned policy below should be
+compared against.
 
 ## 5. Model
 

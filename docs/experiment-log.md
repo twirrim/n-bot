@@ -5,7 +5,8 @@ official `nethackers eval` on the pinned image.
 
 | id | agent | config | steps | eval progress | eval depth | notes |
 |---|---|---|---|---|---|---|
-| baseline-autoascend | AutoAscend | symbolic, val-dwa-law-fem, seeds 0-14 | 15 episodes | 0.0904 mean (median 0.117, max 0.179) | 3.73 mean | 21,587 turns mean; best seed reached depth 4 / Xp:9 |
+| baseline-autoascend | AutoAscend | symbolic, val-dwa-law-fem, seeds 0-14 | 15 episodes | 0.0904 mean (median 0.117, max 0.179) | 3.73 mean | local harness; 21,587 turns mean; best seed reached depth 4 / Xp:9 |
+| baseline-autoascend-official | AutoAscend | official `nethackers eval` via podman, pinned arena image, val-dwa-law-fem | 15 episodes | **0.1122 mean** (median 0.117, max 0.2548) | 4.33 mean (max 11) | all 15 completed; 27,410 turns mean; the authority for baseline comparisons |
 | ppo-baseline | AscenderNet | feed-forward, 1 expert, 32 envs, CUDA | ~400k (stopped) | 0.0000 | 1 | deterministic policy collapsed to repeating move-east; no action mask |
 | ppo-masked | AscenderNet | same, QUIT/SAVE/SHELL masked | 409,600 (stopped) | 0.0000 | 1 | deterministic eval: 1000 steps, 1 turn -- policy locked onto no-op actions |
 | ppo-explore | AscenderNet | + turn-delta feature, exploration bonus 0.05, no-op penalty 0.01, sampled eval | 2,000,000 (complete) | 0.0000 at every eval | 1 | exploration reward rose to ~3.3/rollout and entropy fell 4.7 -> 2.3, but no descent and no XP level gained; episodes ended by death |
