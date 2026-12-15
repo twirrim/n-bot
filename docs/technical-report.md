@@ -167,8 +167,19 @@ diverge; the pinned-image eval is the authority.
 
 Annealing the exploration bonus to zero over the first half of a resumed run
 did not improve on this: all three evals were still at progress 0 before the
-run crashed on a workspace reset. A movement-first action curriculum is the
-next experiment, to test whether the 121-action space is the bottleneck.
+run crashed on a workspace reset. A movement-first action curriculum learned to
+reach depth 5 in training rollouts and scored 0.00103 officially, no better
+than the submission. Raising the no-op penalty tenfold was worse: the policy
+collapsed to actions that never advance the turn counter (no-op fraction 1.0,
+turns/step 0.0), so it was not promoted.
+
+Overall, the learned policy reliably acquires exploration and movement, and
+occasionally descends two or three levels, but it does not yet survive or
+progress reliably. The measured bottlenecks are exploration/credit assignment
+over long sparse sequences, survival (no eating or retreat), and the small
+number of transitions relative to NetHack's horizon. Plausible next steps are
+auxiliary predictive losses or RND-style curiosity, a learned hierarchical
+option policy, and substantially more training compute per candidate.
 
 ## 9. Next stages
 

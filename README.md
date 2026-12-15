@@ -77,7 +77,9 @@ nethackers eval ./learned-ascender --objective val-dwa-law-fem
   reset. The same command re-run scored 0.00123 (one Xp:2 seed), which is
   the current committed submission; the difference is run-to-run variance.
 - A movement-first action curriculum scored 0.00103 officially and was not
-  promoted. A higher no-op penalty experiment is running.
+  promoted. Raising the no-op penalty tenfold degenerated the policy (it
+  stopped advancing turns entirely), so the committed submission remains
+  the 0.00123 GRU policy.
 - Local batches use the same seed namespace
   (`trajectory_spec("public", "local", i)`) as the evaluator, but per-seed
   local and official outcomes can diverge; the pinned-image eval is the
