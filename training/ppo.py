@@ -105,11 +105,15 @@ def collect(
     xp_sum = 0.0
     deaths = 0
     max_depth = 0
+    turn_sum = 0.0
+    noops = 0
     for t in range(steps):
         depths = [int(o["blstats"][12]) for o in obs]
         depth_sum += float(np.sum(depths))
         max_depth = max(max_depth, max(depths))
         xp_sum += float(np.sum([o["blstats"][18] for o in obs]))
+        turn_sum += float(np.sum(prev_turn))
+        noops += int(np.sum(prev_turn <= 0))
         batch = stack_obs(obs)
         pa = torch.as_tensor(prev_action, device=device)
         pr = torch.as_tensor(prev_reward, device=device, dtype=torch.float32)
@@ -186,6 +190,8 @@ def collect(
             "mean_depth": depth_sum / (steps * n),
             "max_depth": max_depth,
             "mean_xp": xp_sum / (steps * n),
+            "noop_frac": noops / (steps * n),
+            "turns_per_step": turn_sum / (steps * n),
             "deaths_per_1k": 1000.0 * deaths / (steps * n),
         },
     )
