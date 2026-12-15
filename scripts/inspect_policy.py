@@ -42,7 +42,8 @@ def main() -> None:
     for episode in range(args.episodes):
         torch.manual_seed(episode)
         env = make_environment(args.max_steps, 10_000, args.character)
-        obs = select_obs(env.reset(trajectory_spec("inspect", "inspect", episode)))
+        full = env.reset(trajectory_spec("inspect", "inspect", episode))
+        obs = select_obs(full)
         hidden = model.initial_hidden(1, torch.device("cpu"))
         prev_action, prev_reward, prev_turn = NO_PREVIOUS_ACTION, 0.0, 0.0
         last_score = int(obs["blstats"][9])
@@ -55,7 +56,7 @@ def main() -> None:
         done = False
         steps = 0
         while steps < args.max_steps and not done:
-            ys, xs = np.where(obs["chars"] == ord(">"))
+            ys, xs = np.where(full["chars"] == ord(">"))
             stairs_seen.update((int(y), int(x)) for y, x in zip(ys, xs))
             player = (int(obs["blstats"][1]), int(obs["blstats"][0]))
             on_stairs = player in stairs_seen
@@ -81,8 +82,8 @@ def main() -> None:
             hidden = out.hidden
             prev_action = action
             counts[action] += 1
-            obs_raw, _, terminated, truncated = env.step(action)
-            obs = select_obs(obs_raw)
+            full, _, terminated, truncated = env.step(action)
+            obs = select_obs(full)
             if int(obs["blstats"][20]) <= turn:
                 noops += 1
             steps += 1

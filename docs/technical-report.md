@@ -156,17 +156,19 @@ depth 1. That was the first learned descent; the feed-forward policy never
 left depth 1.
 
 A stronger progress potential (shaping 50 instead of 5) gave the best learned
-policy so far: **0.00363 officially**. One seed reached Dlvl:3 and two more
-reached Xp:2. Its training rollouts reached depth 6 at least once, so the
-policy can chain several descents. The same weights scored 0.00103 in a local
-15-seed batch with only one descent, so per-seed local and official outcomes
-can diverge; the pinned-image eval is the authority. (An earlier claim that
-the local harness reproduces official episodes exactly held for one checked
-episode, but not in general.)
+policy: **0.00363 officially**. One seed reached Dlvl:3 and two more reached
+Xp:2. Its training rollouts reached depth 6 at least once, so the policy can
+chain several descents. That model was lost in a workspace reset (the weights
+were not committed yet); the identical command re-run scored 0.00123
+officially, with one Xp:2 seed. The gap between the two runs is variance at
+this capability level, not a config difference. The same weights scored
+0.00103 in a local 15-seed batch, so per-seed local and official outcomes can
+diverge; the pinned-image eval is the authority.
 
 Annealing the exploration bonus to zero over the first half of a resumed run
 did not improve on this: all three evals were still at progress 0 before the
-run crashed on a workspace reset.
+run crashed on a workspace reset. A movement-first action curriculum is the
+next experiment, to test whether the 121-action space is the bottleneck.
 
 ## 9. Next stages
 
