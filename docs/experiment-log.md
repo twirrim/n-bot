@@ -1,0 +1,48 @@
+# Experiment log
+
+Numbers are local runs on this machine (NLE 1.3.0) unless a row says it is an
+official `nethackers eval` on the pinned image.
+
+| id | agent | config | steps | eval progress | eval depth | notes |
+|---|---|---|---|---|---|---|
+| baseline-autoascend | AutoAscend | symbolic, val-dwa-law-fem, seeds 0-14 | 15 episodes | 0.0904 mean (median 0.117, max 0.179) | 3.73 mean | 21,587 turns mean; best seed reached depth 4 / Xp:9 |
+| ppo-baseline | AscenderNet | feed-forward, 1 expert, 32 envs, CUDA | ~400k (stopped) | 0.0000 | 1 | deterministic policy collapsed to repeating move-east; no action mask |
+| ppo-masked | AscenderNet | same, QUIT/SAVE/SHELL masked | 409,600 (stopped) | 0.0000 | 1 | deterministic eval: 1000 steps, 1 turn -- policy locked onto no-op actions |
+| ppo-explore | AscenderNet | + turn-delta feature, exploration bonus 0.05, no-op penalty 0.01, sampled eval | 2,000,000 (complete) | 0.0000 at every eval | 1 | exploration reward rose to ~3.3/rollout and entropy fell 4.7 -> 2.3, but no descent and no XP level gained; episodes ended by death |
+| ppo-gru-snapshot | AscenderNet | ppo-explore + GRU memory, checkpoint at 409,600 steps | official `nethackers eval` (podman), val-dwa-law-fem, 15 seeds | 0.00123 mean | 1 | first official score; 1/15 reached Xp:2, 3/15 starved, rest killed on depth 1 |
+| ppo-gru | AscenderNet | ppo-explore + GRU memory | 2,000,000 (complete) | 0.0000 at every eval | 1 | same as feed-forward in eval, but the exported policy did descend once (see next row); last eval at 1.64M |
+| ppo-gru-batch | exported NumPy bot | GRU checkpoint (1.64M), 15 official-namespace seeds, 2000 steps | 15 episodes | 0.00103 mean, 0.01539 max | 1.07 | seed 11 reached Dlvl:2 (0.01539); the other 14 stayed on depth 1; local, not the pinned image |
+| ppo-gru-official | exported NumPy bot | `nethackers eval` via podman, pinned arena image, val-dwa-law-fem | 15 episodes | 0.00205 mean | 1.13 | 2/15 reached Dlvl:2 (trajectories 6 and 11), 4 starved, the rest died on depth 1 |
+| ppo-gru-shaping50 | exported NumPy bot | GRU + progress shaping 50; official `nethackers eval` via podman | 2,000,000 trained; 15 episodes evaluated | 0.00363 mean (0.01848 max) | 1.20 | best learned policy so far: trajectory 6 reached Dlvl:3, trajectories 1 and 7 reached Xp:2; training rollouts reached depth 6; promoted to the submission |
+| ppo-gru-decay | AscenderNet | resumed from shaping50, exploration bonus decayed to 0 over the first half | 2M planned | pending | pending | testing whether removing the death-farming incentive improves survival |
+
+## Observations
+
+- A random or weakly trained policy rarely leaves depth 1. The official
+  progress metric is 0 until depth 2 or XP 2, so early eval is almost binary.
+- Deterministic argmax evaluation can lock into a single action loop; the
+  submission samples from the policy (the arena seeds `numpy.random`, so this
+  is replayable).
+- AutoAscend also died on depth 1 on this seed, so depth is the hard part,
+  not the interface.
+- Official seeds are `trajectory_spec("public", "local", i)`. Local batches
+  use the same namespace; the pinned-image eval is still the authority.
+- The GRU policy is the first learned policy to descend (2/15 official
+  seeds reached Dlvl:2), but it dies on most seeds shortly after.
+- 4/15 official episodes ended in starvation: the policy never eats. More
+  generally it has no survival pressure, because the per-episode exploration
+  count resets on death, which can make dying and restarting attractive.
+  Annealing the exploration bonus is the cheapest test of that hypothesis.
+- The action space is 121 commands, so a descend requires both navigating to
+  a remembered stair cell and choosing `>` there. That is a long, sparse
+  sequence for PPO; the recurrent ablation helped but did not solve it.
+
+## Next experiments (priority order)
+
+1. `ppo-gru-shaping50` (running): stronger progress potential.
+2. Exploration-decay run: same model, bonus annealed to zero over the first
+   half of training.
+3. If descent remains rare: action-space curriculum (movement + `>` first,
+   then the full command set), documented as a curriculum rather than a
+   decision rule.
+4. MoE comparison once a single-expert policy descends reliably.

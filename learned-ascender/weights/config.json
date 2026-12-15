@@ -1,0 +1,23 @@
+{
+  "map_channels": [
+    16,
+    32,
+    32
+  ],
+  "map_out": 128,
+  "glyph_emb": 16,
+  "inv_glyph_emb": 16,
+  "inv_letter_emb": 8,
+  "inv_oclass_emb": 8,
+  "inv_out": 64,
+  "msg_emb": 16,
+  "msg_out": 32,
+  "stats_out": 64,
+  "prev_action_emb": 8,
+  "hidden": 256,
+  "recurrent": true,
+  "n_experts": 1,
+  "top_k": 1,
+  "n_actions": 121,
+  "value_hidden": 128
+}

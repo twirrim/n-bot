@@ -1,0 +1,59 @@
+"""Architecture constants shared by the PyTorch model and the NumPy inference.
+
+Both implementations must agree on every number here; the parity test in
+tests/test_inference_parity.py is what keeps them honest.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+
+GLYPH_VOCAB = 6000  # nle.nethack.MAX_GLYPH is 5976 in the pinned NLE
+EMPTY_INV_GLYPH = 5976
+MAP_ROWS, MAP_COLS = 21, 79
+STATS_SIZE = 27
+INV_SIZE = 55
+MESSAGE_SIZE = 256
+ACTION_VOCAB = 122  # 121 NLE actions + "no previous action"
+
+# QUIT, SAVE and SHELL end or suspend the game instead of playing it. Masking
+# them is an interface-safety rule, not a gameplay policy.
+FORBIDDEN_ACTIONS = (65, 74, 85)
+
+
+def allowed_actions(n_actions: int = 121) -> list[bool]:
+    mask = [True] * n_actions
+    for index in FORBIDDEN_ACTIONS:
+        if index < n_actions:
+            mask[index] = False
+    return mask
+
+
+@dataclass(frozen=True)
+class ModelConfig:
+    map_channels: tuple[int, int, int] = (16, 32, 32)
+    map_out: int = 128
+    glyph_emb: int = 16
+    inv_glyph_emb: int = 16
+    inv_letter_emb: int = 8
+    inv_oclass_emb: int = 8
+    inv_out: int = 64
+    msg_emb: int = 16
+    msg_out: int = 32
+    stats_out: int = 64
+    prev_action_emb: int = 8
+    hidden: int = 256
+    recurrent: bool = True
+    n_experts: int = 1
+    top_k: int = 1
+    n_actions: int = 121
+    value_hidden: int = 128
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> ModelConfig:
+        data = dict(data)
+        data["map_channels"] = tuple(data.get("map_channels", cls.map_channels))
+        return cls(**data)
