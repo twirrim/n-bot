@@ -183,6 +183,16 @@ exported rather than the last one; that is now the submission. This supports
 the long-horizon credit-assignment hypothesis, but the absolute score is still
 far below the 0.1122 symbolic baseline.
 
+Mixture-of-experts did not help at this scale: 4 experts with top-2 routing
+(gamma 0.999, otherwise identical) scored 0 at all four internal evals, peaked
+at depth 3 in training and mean depth 1.10, and its expert entropy stayed at
+1.34 against a maximum of ln 4 = 1.386. The routing stayed near-uniform --
+load balancing worked, but no specialisation emerged, so the extra 292k
+parameters bought nothing measurable. The next run adds a dense depth/XP term
+to the shaping potential, because the official progress metric is flat on
+Dlvl:1 until the first milestone and therefore provides no gradient during the
+opening level.
+
 Overall, the learned policy reliably acquires exploration and movement, and
 occasionally descends two or three levels, but it does not yet survive or
 progress reliably. The measured bottlenecks are exploration/credit assignment
