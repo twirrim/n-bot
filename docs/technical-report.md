@@ -173,6 +173,16 @@ than the submission. Raising the no-op penalty tenfold was worse: the policy
 collapsed to actions that never advance the turn counter (no-op fraction 1.0,
 turns/step 0.0), so it was not promoted.
 
+Extending the discount horizon (gamma 0.999 instead of 0.995, so the value
+target spans ~1,000 steps instead of ~200) gave the best official learned score
+since the lost 0.00363 run: **0.00240 mean** (max 0.01848), with one seed
+reaching Dlvl:3 and one Xp:2. It was also the only run with non-zero internal
+evals (0.0037 at two of four checkpoints). The final policy again collapsed to
+no-op actions, so the checkpoint with the best internal eval (819k steps) was
+exported rather than the last one; that is now the submission. This supports
+the long-horizon credit-assignment hypothesis, but the absolute score is still
+far below the 0.1122 symbolic baseline.
+
 Overall, the learned policy reliably acquires exploration and movement, and
 occasionally descends two or three levels, but it does not yet survive or
 progress reliably. The measured bottlenecks are exploration/credit assignment
