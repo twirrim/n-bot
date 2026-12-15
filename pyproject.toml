@@ -1,16 +1,24 @@
 [project]
 name = "n-bot"
 version = "0.1.0"
-description = "Add your description here"
+description = "Learned NetHack agent for the NetHackers arena"
 readme = "README.md"
 authors = [
     { name = "Paul Graydon", email = "paulgraydon@hotmail.com" }
 ]
-requires-python = ">=3.14"
-dependencies = []
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "gymnasium>=1.2.0",
+    "nle==1.3.0",
+    "numpy>=2.0",
+    "torch>=2.5",
+]
 
-[project.scripts]
-n-bot = "n_bot:main"
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.11",
+]
 
 [build-system]
 requires = ["uv_build>=0.13.5,<0.14.0"]

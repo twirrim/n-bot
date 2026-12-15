@@ -14,7 +14,7 @@ official `nethackers eval` on the pinned image.
 | ppo-gru-batch | exported NumPy bot | GRU checkpoint (1.64M), 15 official-namespace seeds, 2000 steps | 15 episodes | 0.00103 mean, 0.01539 max | 1.07 | seed 11 reached Dlvl:2 (0.01539); the other 14 stayed on depth 1; local, not the pinned image |
 | ppo-gru-official | exported NumPy bot | `nethackers eval` via podman, pinned arena image, val-dwa-law-fem | 15 episodes | 0.00205 mean | 1.13 | 2/15 reached Dlvl:2 (trajectories 6 and 11), 4 starved, the rest died on depth 1 |
 | ppo-gru-shaping50 | exported NumPy bot | GRU + progress shaping 50; official `nethackers eval` via podman | 2,000,000 trained; 15 episodes evaluated | 0.00363 mean (0.01848 max) | 1.20 | best learned policy so far: trajectory 6 reached Dlvl:3, trajectories 1 and 7 reached Xp:2; training rollouts reached depth 6; promoted to the submission |
-| ppo-gru-decay | AscenderNet | resumed from shaping50, exploration bonus decayed to 0 over the first half | 2M planned | pending | pending | testing whether removing the death-farming incentive improves survival |
+| ppo-gru-decay | AscenderNet | resumed from shaping50, exploration bonus decayed to 0 over the first half | 1.7M before crash | 0.0000 at 409k, 819k and 1.64M evals | 1 | no improvement; the run died on a workspace reset |
 
 ## Observations
 
@@ -39,7 +39,8 @@ official `nethackers eval` on the pinned image.
 
 ## Next experiments (priority order)
 
-1. `ppo-gru-shaping50` (running): stronger progress potential.
+1. `ppo-gru-shaping50` (best so far, 0.00363 official). Re-run it to
+   regenerate the weights, then try shaping 100 and the action curriculum.
 2. Exploration-decay run: same model, bonus annealed to zero over the first
    half of training.
 3. If descent remains rare: action-space curriculum (movement + `>` first,

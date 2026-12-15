@@ -143,19 +143,26 @@ bonus resets on death, which can reward dying) or whether the action space is
 too large to discover the descend sequence. See `docs/experiment-log.md` for
 the full table.
 
-Official evaluation is now running through rootless podman on the pinned
-arena image. A mid-training GRU snapshot (409k steps) scored mean progress
-0.00123 over the 15 val-dwa-law-fem seeds (1 of 15 episodes reached Xp:2,
-the rest died on depth 1; 3 of 15 starved). The local harness with the same
-seed namespace reproduces those episodes exactly (seed index 6: progress
-0.018478, 972 turns, killed by a fox), so local batches are a faithful proxy
-for the arena.
+Official evaluation runs through rootless podman on the pinned arena image.
+A mid-training GRU snapshot (409k steps) scored mean progress 0.00123 over the
+15 val-dwa-law-fem seeds (1 of 15 episodes reached Xp:2, the rest died on
+depth 1; 3 of 15 starved). The GRU checkpoint at 1.64M steps scored 0.00205:
+2 of 15 seeds descended to depth 2, 4 starved, and the rest were killed on
+depth 1. That was the first learned descent; the feed-forward policy never
+left depth 1.
 
-The GRU checkpoint at 1.64M steps scored 0.00205 officially: 2 of 15 seeds
-descended to depth 2 (progress 0.01539 each), 4 starved, and the rest were
-killed on depth 1. This is the first learned descent; the feed-forward policy
-never left depth 1. A stronger-shaping ablation (progress shaping 50 instead
-of 5) is running next.
+A stronger progress potential (shaping 50 instead of 5) gave the best learned
+policy so far: **0.00363 officially**. One seed reached Dlvl:3 and two more
+reached Xp:2. Its training rollouts reached depth 6 at least once, so the
+policy can chain several descents. The same weights scored 0.00103 in a local
+15-seed batch with only one descent, so per-seed local and official outcomes
+can diverge; the pinned-image eval is the authority. (An earlier claim that
+the local harness reproduces official episodes exactly held for one checked
+episode, but not in general.)
+
+Annealing the exploration bonus to zero over the first half of a resumed run
+did not improve on this: all three evals were still at progress 0 before the
+run crashed on a workspace reset.
 
 ## 9. Next stages
 
