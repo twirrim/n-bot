@@ -57,6 +57,11 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--vf-coef", type=float, default=0.5)
     p.add_argument("--aux-coef", type=float, default=0.01)
     p.add_argument("--shaping", type=float, default=5.0)
+    p.add_argument(
+        "--dense-shaping",
+        action="store_true",
+        help="add a linear depth/XP term to the shaping potential",
+    )
     p.add_argument("--exploration", type=float, default=0.0)
     p.add_argument(
         "--exploration-decay",
@@ -120,6 +125,7 @@ def main() -> None:
         shaping_coef=args.shaping,
         exploration_coef=args.exploration,
         noop_penalty=args.noop_penalty,
+        dense_shaping=args.dense_shaping,
     )
     rng = np.random.default_rng(args.seed)
     carry = None

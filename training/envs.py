@@ -34,6 +34,20 @@ def squash_reward(reward: float) -> float:
     return float(np.sign(reward) * np.log1p(abs(reward)))
 
 
+def shaping_potential(progress: float, blstats: np.ndarray, dense: bool) -> float:
+    """Progress potential, optionally smoothed while still on Dlvl:1/Xp:1.
+
+    The official metric is flat on the opening level until the first
+    milestone; the dense variant adds a small linear term on the same two
+    quantities (depth and experience level) so PPO gets a gradient there.
+    """
+    if not dense:
+        return progress
+    return progress + 0.01 * (
+        max(0, int(blstats[12]) - 1) + max(0, int(blstats[18]) - 1)
+    )
+
+
 class VecNetHack:
     def __init__(
         self,
@@ -45,6 +59,7 @@ class VecNetHack:
         shaping_coef: float = 5.0,
         exploration_coef: float = 0.0,
         noop_penalty: float = 0.0,
+        dense_shaping: bool = False,
         max_steps: int = 1_000_000,
         no_progress_timeout: int = 10_000,
     ) -> None:
@@ -54,6 +69,7 @@ class VecNetHack:
         self.shaping_coef = shaping_coef
         self.exploration_coef = exploration_coef
         self.noop_penalty = noop_penalty
+        self.dense_shaping = dense_shaping
         self.envs = [
             make_environment(max_steps, no_progress_timeout, character)
             for _ in range(n_envs)
@@ -84,9 +100,10 @@ class VecNetHack:
         for i, action in enumerate(actions):
             obs, reward, terminated, truncated = self.envs[i].step(int(action))
             progress = self._progress[i].update(obs)
+            potential = shaping_potential(progress, obs["blstats"], self.dense_shaping)
             shaped = squash_reward(reward)
-            shaped += self.shaping_coef * (progress - self._last_progress[i])
-            self._last_progress[i] = progress
+            shaped += self.shaping_coef * (potential - self._last_progress[i])
+            self._last_progress[i] = potential
             if self.exploration_coef:
                 pos = (
                     int(obs["blstats"][12]),
