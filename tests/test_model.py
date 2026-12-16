@@ -27,6 +27,38 @@ def test_forward_shapes() -> None:
                 assert out.hidden.shape == (3, cfg.hidden)
 
 
+def test_hierarchical_forward_shapes() -> None:
+    cfg = ModelConfig(
+        recurrent=True,
+        hidden=32,
+        hierarchical=True,
+        n_options=8,
+        option_length=4,
+        option_emb=8,
+    )
+    model = AscenderNet(cfg)
+    hidden = model.initial_hidden(3, torch.device("cpu"))
+    option = torch.tensor([0, 1, 2])
+    out = model.forward_step(
+        random_obs(),
+        torch.zeros(3, dtype=torch.long),
+        torch.zeros(3),
+        torch.zeros(3),
+        hidden,
+        option,
+    )
+    assert out.logits.shape == (3, cfg.n_actions)
+    assert out.hidden.shape == (3, cfg.hidden)
+    assert model.high_logits(out.hidden).shape == (3, cfg.n_options)
+
+
+def test_hierarchical_needs_recurrence() -> None:
+    import pytest
+
+    with pytest.raises(ValueError):
+        AscenderNet(ModelConfig(recurrent=False, hierarchical=True))
+
+
 def test_forbidden_actions_are_masked() -> None:
     model = AscenderNet(ModelConfig(recurrent=False))
     out = model.forward_step(

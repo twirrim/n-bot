@@ -80,6 +80,8 @@ class NumpyPolicy:
     def __init__(self, params: dict[str, np.ndarray], cfg: ModelConfig) -> None:
         self.p = params
         self.cfg = cfg
+        self.option = 0
+        self.option_step = 0
 
     @classmethod
     def load(cls, root: str | Path) -> NumpyPolicy:
@@ -93,6 +95,13 @@ class NumpyPolicy:
         if not self.cfg.recurrent:
             return None
         return np.zeros((1, self.cfg.hidden), dtype=np.float32)
+
+    def reset(self) -> None:
+        self.option = 0
+        self.option_step = 0
+
+    def high_logits(self, hidden: np.ndarray) -> np.ndarray:
+        return _linear(hidden, self.p["high_policy.weight"], self.p["high_policy.bias"])
 
     def _encode(
         self,
@@ -203,10 +212,17 @@ class NumpyPolicy:
         prev_reward: float,
         prev_turn: float,
         hidden: np.ndarray | None,
+        option: int | None = None,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
         p = self.p
         latent = self._encode(obs, prev_action, prev_reward, prev_turn)
         if self.cfg.recurrent:
+            if self.cfg.hierarchical:
+                if option is None:
+                    raise ValueError("hierarchical policy requires an option")
+                latent = np.concatenate(
+                    [latent, p["option_emb.weight"][option][None]], axis=-1
+                )
             hidden = self._gru(
                 latent, hidden if hidden is not None else self.initial_hidden()
             )
@@ -243,8 +259,22 @@ class NumpyPolicy:
         deterministic: bool = True,
         rng: np.random.Generator | None = None,
     ) -> tuple[int, np.ndarray | None]:
+        rng = rng if rng is not None else np.random
+        if self.cfg.hierarchical and self.option_step == 0:
+            high = self.high_logits(
+                hidden if hidden is not None else self.initial_hidden()
+            )
+            if deterministic:
+                self.option = int(np.argmax(high[0]))
+            else:
+                self.option = int(rng.choice(high.shape[-1], p=_softmax(high)[0]))
         logits, _, hidden = self.forward(
-            obs, prev_action, prev_reward, prev_turn, hidden
+            obs,
+            prev_action,
+            prev_reward,
+            prev_turn,
+            hidden,
+            self.option if self.cfg.hierarchical else None,
         )
         if deterministic:
             action = int(np.argmax(logits))
@@ -252,8 +282,11 @@ class NumpyPolicy:
             probs = _softmax(logits)
             # np.random is seeded by the arena per episode, so sampling is
             # replayable; a private Generator would not be.
-            rng = rng if rng is not None else np.random
             action = int(rng.choice(len(probs), p=probs))
+        if self.cfg.hierarchical:
+            self.option_step += 1
+            if self.option_step >= self.cfg.option_length:
+                self.option_step = 0
         return action, hidden
 
 

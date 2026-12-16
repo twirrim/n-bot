@@ -34,6 +34,8 @@ def evaluate(
         prev_action = NO_PREVIOUS_ACTION
         prev_reward = 0.0
         prev_turn = 0.0
+        option = 0
+        option_step = 0
         last_score = int(obs["blstats"][9])
         last_time = int(obs["blstats"][20])
         steps = 0
@@ -46,12 +48,19 @@ def evaluate(
             last_score = score
             last_time = turn
             batch = {key: value[None] for key, value in obs.items()}
+            option_t = None
+            if model.cfg.hierarchical:
+                if option_step == 0:
+                    high_logits = model.high_logits(hidden)
+                    option = int(torch.multinomial(torch.softmax(high_logits, -1), 1))
+                option_t = torch.tensor([option], device=device)
             out = model.forward_step(
                 to_tensor(batch, device),
                 torch.tensor([prev_action], device=device),
                 torch.tensor([prev_reward], device=device, dtype=torch.float32),
                 torch.tensor([prev_turn], device=device, dtype=torch.float32),
                 hidden,
+                option_t,
             )
             action = int(torch.multinomial(torch.softmax(out.logits, -1), 1))
             hidden = out.hidden
@@ -60,6 +69,9 @@ def evaluate(
             prev_action = action
             steps += 1
             done = bool(terminated or truncated)
+            option_step += 1
+            if option_step >= model.cfg.option_length or done:
+                option_step = 0
         metrics = env.metrics()
         rows.append(
             {

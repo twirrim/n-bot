@@ -48,6 +48,14 @@ class ModelConfig:
     top_k: int = 1
     n_actions: int = 121
     value_hidden: int = 128
+    # Hierarchical policy: every ``option_length`` steps the high-level head
+    # picks one of ``n_options`` latent options from the recurrent state and
+    # the low-level policy is conditioned on its embedding. Fixed-length
+    # options for now; a learned termination head is a later experiment.
+    hierarchical: bool = False
+    n_options: int = 8
+    option_length: int = 16
+    option_emb: int = 32
 
     def to_dict(self) -> dict:
         return asdict(self)

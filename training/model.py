@@ -185,8 +185,18 @@ class AscenderNet(nn.Module):
     def __init__(self, cfg: ModelConfig) -> None:
         super().__init__()
         self.cfg = cfg
+        if cfg.hierarchical and not cfg.recurrent:
+            raise ValueError("hierarchical policy requires recurrent=True")
         self.encoder = ObservationEncoder(cfg)
-        self.gru = nn.GRUCell(cfg.hidden, cfg.hidden) if cfg.recurrent else None
+        if cfg.hierarchical:
+            self.option_emb = nn.Embedding(cfg.n_options, cfg.option_emb)
+            self.high_policy = nn.Linear(cfg.hidden, cfg.n_options)
+            gru_input = cfg.hidden + cfg.option_emb
+        else:
+            self.option_emb = None
+            self.high_policy = None
+            gru_input = cfg.hidden
+        self.gru = nn.GRUCell(gru_input, cfg.hidden) if cfg.recurrent else None
         self.moe = MixtureOfExperts(cfg.hidden, cfg.n_experts, cfg.top_k, cfg.n_actions)
         self.value = nn.Sequential(
             nn.Linear(cfg.hidden, cfg.value_hidden),
@@ -220,6 +230,10 @@ class AscenderNet(nn.Module):
     def mask_logits(self, logits: torch.Tensor) -> torch.Tensor:
         return logits.masked_fill(~self.action_mask, -1e9)
 
+    def high_logits(self, hidden: torch.Tensor) -> torch.Tensor:
+        assert self.high_policy is not None
+        return self.high_policy(hidden)
+
     def forward_step(
         self,
         obs: dict[str, torch.Tensor],
@@ -227,8 +241,13 @@ class AscenderNet(nn.Module):
         prev_reward: torch.Tensor,
         prev_turn: torch.Tensor,
         hidden: torch.Tensor | None = None,
+        option: torch.Tensor | None = None,
     ) -> StepOutput:
         features = self.encoder(obs, prev_action, prev_reward, prev_turn)
+        if self.option_emb is not None:
+            if option is None:
+                raise ValueError("hierarchical policy requires an option index")
+            features = torch.cat([features, self.option_emb(option.long())], dim=-1)
         if self.gru is not None and hidden is not None:
             hidden = self.gru(features, hidden)
             latent = hidden

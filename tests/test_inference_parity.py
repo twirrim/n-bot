@@ -33,6 +33,45 @@ def test_numpy_matches_torch(tmp_path) -> None:
     assert np.allclose(np_hidden, out.hidden.numpy(), atol=1e-3)
 
 
+def test_numpy_matches_torch_hierarchical(tmp_path) -> None:
+    cfg = ModelConfig(
+        recurrent=True,
+        n_experts=1,
+        top_k=1,
+        hidden=64,
+        hierarchical=True,
+        n_options=4,
+        option_length=3,
+        option_emb=8,
+    )
+    model = AscenderNet(cfg)
+    model.eval()
+    obs = random_obs(1)
+    hidden = model.initial_hidden(1, torch.device("cpu"))
+    option = torch.tensor([2])
+    with torch.no_grad():
+        out = model.forward_step(
+            obs,
+            torch.tensor([7]),
+            torch.tensor([0.3]),
+            torch.tensor([0.5]),
+            hidden,
+            option,
+        )
+        high = model.high_logits(hidden)
+
+    export(model, cfg, tmp_path)
+    policy = NumpyPolicy.load(tmp_path)
+    np_obs = {key: value.numpy()[0] for key, value in obs.items()}
+    np_hidden = policy.initial_hidden()
+    logits, value, out_hidden = policy.forward(np_obs, 7, 0.3, 0.5, np_hidden, 2)
+
+    assert np.allclose(logits, out.logits[0].numpy(), atol=1e-3)
+    assert np.allclose(value, out.value[0].item(), atol=1e-3)
+    assert np.allclose(out_hidden, out.hidden.numpy(), atol=1e-3)
+    assert np.allclose(policy.high_logits(np_hidden), high[0].numpy(), atol=1e-3)
+
+
 def test_numpy_matches_torch_feedforward(tmp_path) -> None:
     cfg = ModelConfig(recurrent=False, n_experts=1, top_k=1, hidden=64)
     model = AscenderNet(cfg)

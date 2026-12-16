@@ -79,6 +79,15 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--recurrent", action="store_true")
     p.add_argument("--experts", type=int, default=1)
     p.add_argument("--top-k", type=int, default=1)
+    p.add_argument(
+        "--hierarchical",
+        action="store_true",
+        help="learned options: a high-level head picks one every --option-length steps",
+    )
+    p.add_argument("--n-options", type=int, default=8)
+    p.add_argument("--option-length", type=int, default=16)
+    p.add_argument("--option-emb", type=int, default=32)
+    p.add_argument("--high-coef", type=float, default=0.5)
     p.add_argument("--eval-every", type=int, default=10)
     p.add_argument("--eval-episodes", type=int, default=5)
     p.add_argument("--eval-max-steps", type=int, default=2000)
@@ -104,7 +113,13 @@ def main() -> None:
     (run_dir / "args.json").write_text(json.dumps(vars(args), indent=2))
 
     cfg = ModelConfig(
-        recurrent=args.recurrent, n_experts=args.experts, top_k=args.top_k
+        recurrent=args.recurrent,
+        n_experts=args.experts,
+        top_k=args.top_k,
+        hierarchical=args.hierarchical,
+        n_options=args.n_options,
+        option_length=args.option_length,
+        option_emb=args.option_emb,
     )
     model = AscenderNet(cfg).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, eps=1e-5)
@@ -178,6 +193,7 @@ def main() -> None:
                 vf_coef=args.vf_coef,
                 ent_coef=args.ent_coef,
                 aux_coef=args.aux_coef,
+                high_coef=args.high_coef,
                 rng=rng,
             )
             steps += args.rollout * args.n_envs

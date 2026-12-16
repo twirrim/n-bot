@@ -41,6 +41,7 @@ class Bot:
         self._last_time = 0
 
     def reset(self, initial_observation: Mapping[str, Any]) -> None:
+        self._policy.reset()
         self._hidden = self._policy.initial_hidden()
         self._prev_action = NO_PREVIOUS_ACTION
         self._prev_reward = 0.0
