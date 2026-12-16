@@ -1,0 +1,19 @@
+[Unit]
+Description=n-bot NetHack training (resumable, long run)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/paul/python/n-bot
+ExecStart=/home/paul/python/n-bot/scripts/train_service.sh
+# A finished run exits 0 and stays stopped; a crash or reboot restarts and
+# the wrapper resumes from the newest checkpoint.
+Restart=on-failure
+RestartSec=15
+KillSignal=SIGTERM
+TimeoutStopSec=180
+Nice=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=default.target

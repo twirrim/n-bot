@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import signal
 import sys
 import time
 from pathlib import Path
@@ -103,7 +104,14 @@ def seed_everything(seed: int) -> None:
     torch.manual_seed(seed)
 
 
+def _raise_keyboard_interrupt(signum, frame) -> None:
+    # systemd stops the service with SIGTERM; turn that into the same path as
+    # Ctrl-C so the finally block saves last.pt before the process exits.
+    raise KeyboardInterrupt
+
+
 def main() -> None:
+    signal.signal(signal.SIGTERM, _raise_keyboard_interrupt)
     args = parse_args()
     seed_everything(args.seed)
     device = torch.device(args.device)
@@ -123,11 +131,18 @@ def main() -> None:
     )
     model = AscenderNet(cfg).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, eps=1e-5)
+    steps = 0
+    update = 0
+    best_progress = -1.0
     if args.resume:
         checkpoint = torch.load(args.resume, map_location=device)
         model.load_state_dict(checkpoint["model"])
         if "optimizer" in checkpoint:
             optimizer.load_state_dict(checkpoint["optimizer"])
+        steps = int(checkpoint.get("steps", 0))
+        update = int(checkpoint.get("update", 0))
+        best_progress = float(checkpoint.get("best_progress", -1.0))
+        print(f"resumed {args.resume} at steps={steps} update={update}")
 
     n_params = sum(p.numel() for p in model.parameters())
     print(f"run={run_name} params={n_params:,} cfg={cfg.to_dict()}")
@@ -136,17 +151,16 @@ def main() -> None:
         args.n_envs,
         args.character,
         secret="train",
-        run_id=run_name,
+        # A resumed run moves to a fresh seed namespace so it does not replay
+        # the episodes it already trained on.
+        run_id=run_name if steps == 0 else f"{run_name}-r{steps}",
         shaping_coef=args.shaping,
         exploration_coef=args.exploration,
         noop_penalty=args.noop_penalty,
         dense_shaping=args.dense_shaping,
     )
-    rng = np.random.default_rng(args.seed)
+    rng = np.random.default_rng(args.seed + steps)
     carry = None
-    steps = 0
-    update = 0
-    best_progress = -1.0
     ckpt_dir = Path(args.checkpoint_dir) / run_name
     ckpt_dir.mkdir(parents=True, exist_ok=True)
 
@@ -158,6 +172,7 @@ def main() -> None:
                 "cfg": cfg.to_dict(),
                 "steps": steps,
                 "update": update,
+                "best_progress": best_progress,
             },
             ckpt_dir / name,
         )

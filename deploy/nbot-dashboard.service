@@ -1,0 +1,14 @@
+[Unit]
+Description=n-bot training dashboard (http://0.0.0.0:8082)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/paul/python/n-bot
+ExecStart=/home/paul/python/n-bot/.venv/bin/python -m training.dashboard --host 0.0.0.0 --port 8082
+Restart=on-failure
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=default.target
