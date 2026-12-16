@@ -92,6 +92,10 @@ mixture-of-experts policy head:
   previous turn delta (1).
 - Fusion -> linear 256.
 - Optional GRU cell (256) with hidden state reset at every episode end.
+- Optional hierarchy (Phase 5): a high-level head (256 -> 8 option logits)
+  picks an option every 16 steps from the GRU state; the option embedding
+  (32) is concatenated to the GRU input (288) and both levels are trained with
+  PPO, the manager using the mean advantage of the steps its option produced.
 - MoE gate over E experts; each expert is 256 -> 256 -> 121; top-k routing
   with a Switch-style load-balancing auxiliary loss.
 - Shared value head 256 -> 128 -> 1.
@@ -102,6 +106,7 @@ mixture-of-experts policy head:
 | GRU, 1 expert | 1,211,569 |
 | feed-forward, 4 experts top-2 | 1,108,255 |
 | GRU, 4 experts top-2 | 1,503,007 |
+| GRU, 8 hierarchical options | 1,238,457 |
 
 ## 6. Learning setup
 
@@ -115,6 +120,9 @@ mixture-of-experts policy head:
   bootstrapped.
 - Throughput on one RTX 3050: about 1,300 env steps/s (CUDA), about 190/s on
   CPU.
+- Later runs use gamma 0.999 instead of 0.995, which extends the value
+  target's horizon from ~200 to ~1,000 steps. The hierarchical run uses
+  16-step options and a high-level PPO coefficient of 0.5.
 
 ## 7. Compatibility findings
 
@@ -196,18 +204,24 @@ no-op collapse. It was meant to fix the flat gradient on Dlvl:1 (the official
 metric is 0 until the first milestone), but the training reward rose while the
 evaluated behaviour did not change. Across the shaping, curriculum, no-op,
 gamma, MoE and dense-potential runs, only the gamma change produced a non-zero
-internal eval and a higher official score (0.00240). At 2M transitions per
-candidate, the remaining bottlenecks look structural -- exploration, survival
-and long-horizon credit assignment -- rather than a matter of another reward
-term or routing variant.
+internal eval.
+
+The learned hierarchy (Phase 5) did best: 8 options of 16 steps, the manager
+choosing from the GRU state and the worker conditioned on the option
+embedding, scored **0.00370 officially** (max 0.01848; 3/15 seeds reached Xp:2,
+one Dlvl:2). Its training mean depth peaked at 1.59, the highest of any run.
+Option entropy stayed at 1.84 against a maximum of ln 8 = 2.08 (minimum 0.88),
+so the manager commits only weakly, but it is not ignoring the options either.
+This is now the submission. It is still ~30x below the 0.1122 symbolic
+baseline.
 
 Overall, the learned policy reliably acquires exploration and movement, and
 occasionally descends two or three levels, but it does not yet survive or
 progress reliably. The measured bottlenecks are exploration/credit assignment
 over long sparse sequences, survival (no eating or retreat), and the small
 number of transitions relative to NetHack's horizon. Plausible next steps are
-auxiliary predictive losses or RND-style curiosity, a learned hierarchical
-option policy, and substantially more training compute per candidate.
+learned option termination, auxiliary predictive losses or RND-style
+curiosity, and substantially more training compute per candidate.
 
 ## 9. Next stages
 
@@ -215,6 +229,6 @@ option policy, and substantially more training compute per candidate.
    step budget.
 2. Phase 4: compare 4-expert top-2 MoE against a parameter-matched dense
    policy and track expert utilisation.
-3. Phase 5: add a learned high-level option policy only if the flat policy
-   plateaus for long-horizon reasons.
+3. Phase 5 v2: learned option termination (option-critic) and a
+   high-level value function; the fixed-length v1 is the current best.
 4. Phase 6: train across identities and evaluate on held-out seeds.

@@ -19,5 +19,9 @@
   "n_experts": 1,
   "top_k": 1,
   "n_actions": 121,
-  "value_hidden": 128
+  "value_hidden": 128,
+  "hierarchical": true,
+  "n_options": 8,
+  "option_length": 16,
+  "option_emb": 32
 }
