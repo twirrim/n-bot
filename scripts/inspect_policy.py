@@ -48,6 +48,8 @@ def main() -> None:
         prev_action, prev_reward, prev_turn = NO_PREVIOUS_ACTION, 0.0, 0.0
         last_score = int(obs["blstats"][9])
         last_time = int(obs["blstats"][20])
+        option, option_step = 0, 0
+        option_counts: collections.Counter[int] = collections.Counter()
         counts: collections.Counter[int] = collections.Counter()
         noops = 0
         stairs_seen: set[tuple[int, int]] = set()
@@ -67,13 +69,21 @@ def main() -> None:
             prev_turn = float(np.clip(turn - last_time, 0, 1))
             last_score, last_time = score, turn
             batch = {key: value[None] for key, value in obs.items()}
+            option_t = None
             with torch.no_grad():
+                if model.cfg.hierarchical:
+                    if option_step == 0:
+                        high = torch.softmax(model.high_logits(hidden), -1)
+                        option = int(torch.multinomial(high, 1))
+                        option_counts[option] += 1
+                    option_t = torch.tensor([option])
                 out = model.forward_step(
                     to_tensor(batch, torch.device("cpu")),
                     torch.tensor([prev_action]),
                     torch.tensor([prev_reward]),
                     torch.tensor([prev_turn]),
                     hidden,
+                    option_t,
                 )
             probs = torch.softmax(out.logits / args.temperature, -1)
             action = int(torch.multinomial(probs, 1))
@@ -88,6 +98,9 @@ def main() -> None:
                 noops += 1
             steps += 1
             done = bool(terminated or truncated)
+            option_step += 1
+            if option_step >= model.cfg.option_length or done:
+                option_step = 0
         metrics = env.metrics()
         env.close()
         top = ", ".join(f"{nh.ACTIONS[a].name}:{c}" for a, c in counts.most_common(6))
@@ -99,6 +112,8 @@ def main() -> None:
             f"down_on_stairs={down_on_stairs}"
         )
         print(f"  actions: {top}")
+        if model.cfg.hierarchical:
+            print(f"  options: {dict(sorted(option_counts.items()))}")
 
 
 if __name__ == "__main__":
