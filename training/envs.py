@@ -27,7 +27,11 @@ OBS_KEYS = (
 
 
 def select_obs(obs: dict) -> dict[str, np.ndarray]:
-    return {key: np.asarray(obs[key]) for key in OBS_KEYS}
+    # NLE reuses its observation buffers in place, so a view would be
+    # overwritten on the next step. collect() compares consecutive
+    # observations to derive the score/turn deltas the model consumes; with
+    # views those deltas are always zero.
+    return {key: np.array(obs[key], copy=True) for key in OBS_KEYS}
 
 
 def squash_reward(reward: float) -> float:

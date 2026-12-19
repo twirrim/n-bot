@@ -157,7 +157,7 @@ class Handler(BaseHTTPRequestHandler):
     runs_dir = Path("runs")
     refresh = 30
 
-    def do_GET(self) -> None:  # noqa: N802 - http.server API
+    def do_GET(self) -> None:
         if self.path == "/healthz":
             body, content = b"ok\n", "text/plain"
         elif self.path == "/metrics.json":
