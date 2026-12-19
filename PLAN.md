@@ -197,9 +197,6 @@ only on the official batch.
 
 ## 6. Known operational notes
 
-- `.venv/bin/python` points at uv's Python 3.12.15 because the system
-  `/usr/bin/python3.12` disappeared once. If imports break, check
-  `readlink -f .venv/bin/python` first and `uv python install 3.12`.
 - Resume restores model, optimizer, step/update counters and `best_progress`,
   and shifts the training seed namespace (`run_id-r<steps>`).
 - NLE reuses observation buffers; `select_obs` copies them. Do not revert that
