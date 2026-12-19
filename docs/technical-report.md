@@ -212,7 +212,18 @@ embedding, scored **0.00370 officially** (max 0.01848; 3/15 seeds reached Xp:2,
 one Dlvl:2). Its training mean depth peaked at 1.59, the highest of any run.
 Option entropy stayed at 1.84 against a maximum of ln 8 = 2.08 (minimum 0.88),
 so the manager commits only weakly, but it is not ignoring the options either.
-This is now the submission. It is still ~30x below the 0.1122 symbolic
+That was the submission until the long run below.
+
+The resumable long run of the same hierarchical configuration (300M step
+target, systemd service) improved it further: the 56.3M-step checkpoint
+scored **0.00677 officially** (max 0.01848; 4/15 seeds reached Dlvl:2, 3
+Xp:2), with an internal 15-episode eval of 0.01086 at the same checkpoint.
+The run is now the submission. It also exposed a training bug: NLE reuses
+its observation buffers, so the uncopied views in `select_obs` made every
+score and turn delta zero, deadening the `prev_reward`/`prev_turn` inputs
+during training while inference computed them correctly. Fixed at 93.26M
+steps and the run resumed; later checkpoints train under the same input
+distribution as the arena. It is still ~16x below the 0.1122 symbolic
 baseline.
 
 Overall, the learned policy reliably acquires exploration and movement, and
