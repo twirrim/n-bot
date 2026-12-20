@@ -213,7 +213,7 @@ Every item A-D has been attempted; E is pending.
 | B option-critic | implemented, **negative** | official 0.0; entropy collapsed to ~2.3 |
 | C auxiliary heads | implemented, **neutral** | official 0.00349; heads learned (loss 0.32 -> 0.14) but the policy did not improve |
 | C gamma/lambda ablation | run, **negative** | official 0.00103 with gamma 0.9995 / lambda 0.99 |
-| D comparison script | implemented | `scripts/compare_checkpoints.py`, run on the candidate checkpoints |
+| D comparison script | implemented and used | `scripts/compare_checkpoints.py` on the 32-seed `random` objective: submission (56.3M) 0.00318 vs 114.7M checkpoint 0.00229, so the submission generalizes better |
 | E next long run | pending | the previous long run was stopped at 155.7M steps |
 
 Best results to beat: the long run's 56.3M checkpoint at **0.00677**

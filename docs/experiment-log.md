@@ -49,6 +49,10 @@ official `nethackers eval` on the pinned image.
 - The action space is 121 commands, so a descend requires both navigating to
   a remembered stair cell and choosing `>` there. That is a long, sparse
   sequence for PPO; the recurrent ablation helped but did not solve it.
+- On the 32-seed `random` objective the 56.3M submission averaged 0.00318
+  (mean depth 1.09) against 0.00229 (1.03) for the 114.7M checkpoint. The
+  checkpoint with the higher official val-dwa score also generalizes better,
+  so the submission choice is consistent across both metrics.
 
 ## Next experiments (priority order)
 
