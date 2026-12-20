@@ -219,6 +219,11 @@ hierarchical baseline, with the no-op fraction unchanged (~0.69) and option
 entropy slightly higher (1.80). The mechanism it was meant to fix did not
 move, so it was recorded as a negative result rather than re-tuned.
 
+Option-critic v2 (learned termination, a manager value head and
+option-level GAE) was worse: **0.0 officially**, every seed dead on Dlvl:1,
+with the policy entropy falling to ~2.3. The manager objective appears to
+have destabilised the shared recurrent policy rather than improving it.
+
 That was the submission until the long run below.
 
 The resumable long run of the same hierarchical configuration (300M step
