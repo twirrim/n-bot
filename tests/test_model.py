@@ -52,6 +52,35 @@ def test_hierarchical_forward_shapes() -> None:
     assert model.high_logits(out.hidden).shape == (3, cfg.n_options)
 
 
+def test_action_groups_cover_the_pinned_action_table() -> None:
+    from collections import Counter
+
+    from ascender.config import action_groups
+
+    groups, n_groups = action_groups()
+    assert len(groups) == 121
+    assert n_groups == 6
+    # direction, longer direction, misc direction, misc action, command, text
+    assert Counter(groups) == {0: 8, 1: 8, 2: 3, 3: 1, 4: 85, 5: 16}
+
+
+def test_factored_forward_shapes() -> None:
+    cfg = ModelConfig(recurrent=True, hidden=64, factored_actions=True)
+    model = AscenderNet(cfg)
+    hidden = model.initial_hidden(3, torch.device("cpu"))
+    out = model.forward_step(
+        random_obs(),
+        torch.zeros(3, dtype=torch.long),
+        torch.zeros(3),
+        torch.zeros(3),
+        hidden,
+    )
+    assert out.logits.shape == (3, cfg.n_actions)
+    assert torch.isfinite(out.logits).all()
+    for index in FORBIDDEN_ACTIONS:
+        assert (out.logits[:, index] <= -1e8).all()
+
+
 def test_hierarchical_needs_recurrence() -> None:
     import pytest
 

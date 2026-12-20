@@ -20,6 +20,7 @@ from ascender.config import (
     MESSAGE_SIZE,
     STATS_SIZE,
     ModelConfig,
+    action_groups,
     allowed_actions,
 )
 from torch import nn
@@ -203,6 +204,14 @@ class AscenderNet(nn.Module):
             nn.ReLU(),
             nn.Linear(cfg.value_hidden, 1),
         )
+        if cfg.factored_actions:
+            groups, n_groups = action_groups()
+            self.register_buffer(
+                "group_ids", torch.tensor(groups, dtype=torch.long), persistent=False
+            )
+            self.group_head = nn.Linear(cfg.hidden, n_groups)
+        else:
+            self.group_head = None
         self.register_buffer(
             "action_mask",
             torch.tensor(allowed_actions(cfg.n_actions), dtype=torch.bool),
@@ -230,6 +239,21 @@ class AscenderNet(nn.Module):
     def mask_logits(self, logits: torch.Tensor) -> torch.Tensor:
         return logits.masked_fill(~self.action_mask, -1e9)
 
+    def factor_logits(self, latent: torch.Tensor, within: torch.Tensor) -> torch.Tensor:
+        """Hierarchical softmax over NLE's structural action groups.
+
+        ``within`` are the flat action scores; each group is normalised over
+        its own actions, so the joint log-prob is the group log-prob plus the
+        within-group log-prob.
+        """
+        assert self.group_head is not None
+        group_logp = torch.log_softmax(self.group_head(latent), dim=-1)
+        factored = torch.empty_like(within)
+        for group in range(group_logp.shape[-1]):
+            mask = self.group_ids == group
+            factored[:, mask] = torch.log_softmax(within[:, mask], dim=-1)
+        return group_logp[:, self.group_ids] + factored
+
     def high_logits(self, hidden: torch.Tensor) -> torch.Tensor:
         assert self.high_policy is not None
         return self.high_policy(hidden)
@@ -254,6 +278,8 @@ class AscenderNet(nn.Module):
         else:
             latent = features
         logits, aux, gate_probs = self.moe(latent)
+        if self.group_head is not None:
+            logits = self.factor_logits(latent, logits)
         logits = self.mask_logits(logits)
         value = self.value(latent).squeeze(-1)
         return StepOutput(logits, value, hidden, aux, gate_probs)

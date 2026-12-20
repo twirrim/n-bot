@@ -22,6 +22,7 @@ from .config import (
     MESSAGE_SIZE,
     STATS_SIZE,
     ModelConfig,
+    action_groups,
     allowed_actions,
 )
 
@@ -72,6 +73,22 @@ def _softmax(x: np.ndarray) -> np.ndarray:
     return e / e.sum(-1, keepdims=True)
 
 
+def _log_softmax(x: np.ndarray) -> np.ndarray:
+    shifted = x - x.max(-1, keepdims=True)
+    return shifted - np.log(np.exp(shifted).sum(-1, keepdims=True))
+
+
+def _masked_log_softmax(
+    x: np.ndarray, group_ids: tuple[int, ...], n_groups: int
+) -> np.ndarray:
+    out = np.empty_like(x)
+    ids = np.asarray(group_ids)
+    for group in range(n_groups):
+        mask = ids == group
+        out[..., mask] = _log_softmax(x[..., mask])
+    return out
+
+
 def _sigmoid(x: np.ndarray) -> np.ndarray:
     return 1.0 / (1.0 + np.exp(-x))
 
@@ -82,6 +99,7 @@ class NumpyPolicy:
         self.cfg = cfg
         self.option = 0
         self.option_step = 0
+        self.group_ids, self.n_groups = action_groups()
 
     @classmethod
     def load(cls, root: str | Path) -> NumpyPolicy:
@@ -243,6 +261,12 @@ class NumpyPolicy:
                 p[f"moe.experts.{idx}.2.weight"] @ expert
                 + p[f"moe.experts.{idx}.2.bias"]
             )
+        if self.cfg.factored_actions:
+            group_logp = _log_softmax(
+                _linear(latent, p["group_head.weight"], p["group_head.bias"])
+            )[0]
+            within = _masked_log_softmax(logits, self.group_ids, self.n_groups)
+            logits = group_logp[np.asarray(self.group_ids)] + within
         logits[~_ALLOWED[: len(logits)]] = -1e9
         value_hidden = _relu(_linear(latent, p["value.0.weight"], p["value.0.bias"]))
         value = _linear(value_hidden, p["value.2.weight"], p["value.2.bias"])

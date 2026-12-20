@@ -101,9 +101,14 @@ def collect(runs_dir: Path) -> list[dict]:
             if tag in SPARK_TAGS:
                 sparks[tag] = _sparkline([e.value for e in events])
         latest = {"step": step, **latest}
-        checkpoints = sorted(
-            (p.name, int(p.stat().st_mtime)) for p in (Path("checkpoints") / run.name).glob("*.pt")
-        ) if (Path("checkpoints") / run.name).is_dir() else []
+        checkpoints = (
+            sorted(
+                (p.name, int(p.stat().st_mtime))
+                for p in (Path("checkpoints") / run.name).glob("*.pt")
+            )
+            if (Path("checkpoints") / run.name).is_dir()
+            else []
+        )
         runs.append(
             {
                 "name": run.name,
@@ -150,7 +155,7 @@ def render(runs: list[dict], refresh: int) -> str:
  .spark {{ margin-bottom: .6rem; }} .spark span {{ display: block; color: #555; }}
  .ckpt {{ color: #666; margin-bottom: 0; }}
 </style></head>
-<body><h1>n-bot training runs</h1>{''.join(blocks)}</body></html>"""
+<body><h1>n-bot training runs</h1>{"".join(blocks)}</body></html>"""
 
 
 class Handler(BaseHTTPRequestHandler):

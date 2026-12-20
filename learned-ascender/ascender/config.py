@@ -7,6 +7,7 @@ tests/test_inference_parity.py is what keeps them honest.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from functools import lru_cache
 
 GLYPH_VOCAB = 6000  # nle.nethack.MAX_GLYPH is 5976 in the pinned NLE
 EMPTY_INV_GLYPH = 5976
@@ -19,6 +20,35 @@ ACTION_VOCAB = 122  # 121 NLE actions + "no previous action"
 # QUIT, SAVE and SHELL end or suspend the game instead of playing it. Masking
 # them is an interface-safety rule, not a gameplay policy.
 FORBIDDEN_ACTIONS = (65, 74, 85)
+
+
+@lru_cache(maxsize=1)
+def action_groups() -> tuple[tuple[int, ...], int]:
+    """Structural group id per NLE action, from NLE's own action classes.
+
+    Groups are interface structure (movement, command, text reply, ...), not
+    gameplay semantics: no group is assigned a meaning by hand. Returns
+    ``(group_id_per_action, n_groups)``.
+    """
+    import nle.nethack as nh
+
+    classes = (
+        nh.CompassDirection,
+        nh.CompassDirectionLonger,
+        nh.MiscDirection,
+        nh.MiscAction,
+        nh.Command,
+        nh.TextCharacters,
+    )
+    groups: list[int] = []
+    for action in nh.ACTIONS:
+        for index, cls in enumerate(classes):
+            if isinstance(action, cls):
+                groups.append(index)
+                break
+        else:
+            raise RuntimeError(f"unclassified NLE action: {action!r}")
+    return tuple(groups), len(classes)
 
 
 def allowed_actions(n_actions: int = 121) -> list[bool]:
@@ -56,6 +86,9 @@ class ModelConfig:
     n_options: int = 8
     option_length: int = 16
     option_emb: int = 32
+    # Factor the 121-way action distribution into NLE's structural action
+    # groups (hierarchical softmax: p(group) * p(action | group)).
+    factored_actions: bool = False
 
     def to_dict(self) -> dict:
         return asdict(self)
