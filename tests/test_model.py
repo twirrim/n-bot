@@ -81,6 +81,30 @@ def test_factored_forward_shapes() -> None:
         assert (out.logits[:, index] <= -1e8).all()
 
 
+def test_option_critic_forward_shapes() -> None:
+    cfg = ModelConfig(
+        recurrent=True,
+        hidden=32,
+        hierarchical=True,
+        n_options=4,
+        option_length=4,
+        option_emb=8,
+        option_critic=True,
+    )
+    model = AscenderNet(cfg)
+    hidden = model.initial_hidden(2, torch.device("cpu"))
+    out = model.forward_step(
+        random_obs(2),
+        torch.zeros(2, dtype=torch.long),
+        torch.zeros(2),
+        torch.zeros(2),
+        hidden,
+        torch.tensor([0, 1]),
+    )
+    assert model.termination_logits(out.hidden).shape == (2,)
+    assert model.manager_value_estimate(out.hidden).shape == (2,)
+
+
 def test_hierarchical_needs_recurrence() -> None:
     import pytest
 

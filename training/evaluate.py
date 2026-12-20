@@ -70,6 +70,14 @@ def evaluate(
             steps += 1
             done = bool(terminated or truncated)
             option_step += 1
+            if (
+                model.cfg.option_critic
+                and model.cfg.min_option_length <= option_step < model.cfg.option_length
+                and not done
+            ):
+                stop_prob = torch.sigmoid(model.termination_logits(hidden)).item()
+                if torch.rand(()).item() < stop_prob:
+                    option_step = 0
             if option_step >= model.cfg.option_length or done:
                 option_step = 0
         metrics = env.metrics()

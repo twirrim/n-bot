@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 import torch
 from ascender.config import ACTION_VOCAB
-from torch.distributions import Categorical
+from torch.distributions import Bernoulli, Categorical
 
 from training.model import AscenderNet
 
@@ -59,6 +59,11 @@ class Rollout:
     option: np.ndarray | None = None
     option_start: np.ndarray | None = None
     high_logprobs: np.ndarray | None = None
+    termination: np.ndarray | None = None
+    termination_logprobs: np.ndarray | None = None
+    termination_mask: np.ndarray | None = None
+    manager_values: np.ndarray | None = None
+    last_manager_value: np.ndarray | None = None
 
     def __len__(self) -> int:
         return self.actions.shape[0]
@@ -75,6 +80,7 @@ def collect(
     model.eval()
     n = vec.n_envs
     hierarchical = model.cfg.hierarchical
+    option_critic = model.cfg.option_critic
     if carry is None:
         obs = vec.reset()
         carry = Carry(
@@ -104,6 +110,10 @@ def collect(
     option_buf = np.zeros((steps, n), np.int64)
     option_start_buf = np.zeros((steps, n), np.float32)
     high_logprob_buf = np.zeros((steps, n), np.float32)
+    termination_buf = np.zeros((steps, n), np.float32)
+    termination_logprob_buf = np.zeros((steps, n), np.float32)
+    termination_mask_buf = np.zeros((steps, n), np.float32)
+    manager_value_buf = np.zeros((steps, n), np.float32)
 
     option = carry.option
     option_step = carry.option_step
@@ -144,6 +154,12 @@ def collect(
             option_buf[t] = option
             option_start_buf[t] = starts.astype(np.float32)
             high_logprob_buf[t] = np.where(starts, high_lp, 0.0)
+            if option_critic:
+                manager_value_buf[t] = np.where(
+                    starts,
+                    model.manager_value_estimate(hidden).cpu().numpy(),
+                    0.0,
+                )
             option_t = torch.as_tensor(option, device=device)
         out = model.forward_step(to_tensor(batch, device), pa, pr, pt, hidden, option_t)
         dist = Categorical(logits=out.logits)
@@ -184,6 +200,25 @@ def collect(
         ).astype(np.float32)
         if hierarchical:
             option_step = option_step + 1
+            if option_critic:
+                # Terminate only between the minimum and maximum option
+                # length; a death ends the option for free.
+                can_end = (
+                    (option_step >= model.cfg.min_option_length)
+                    & (option_step < model.cfg.option_length)
+                    & (done_arr == 0)
+                )
+                term_dist = Bernoulli(logits=model.termination_logits(hidden))
+                sampled_term = term_dist.sample().cpu().numpy()
+                termination_buf[t] = np.where(can_end, sampled_term, 0.0)
+                term_lp = term_dist.log_prob(
+                    torch.as_tensor(termination_buf[t], device=device)
+                )
+                termination_logprob_buf[t] = np.where(
+                    can_end, term_lp.cpu().numpy(), 0.0
+                )
+                termination_mask_buf[t] = can_end.astype(np.float32)
+                option_step[termination_buf[t] > 0] = 0
             option_step[done_arr > 0] = 0
             option_step[option_step >= model.cfg.option_length] = 0
         obs = next_obs
@@ -211,6 +246,9 @@ def collect(
         last_option,
     )
     last_value = out.value.cpu().numpy()
+    last_manager_value = (
+        model.manager_value_estimate(hidden).cpu().numpy() if option_critic else None
+    )
 
     rollout = Rollout(
         obs_buf,
@@ -227,8 +265,17 @@ def collect(
         option_buf if hierarchical else None,
         option_start_buf if hierarchical else None,
         high_logprob_buf if hierarchical else None,
+        termination_buf if option_critic else None,
+        termination_logprob_buf if option_critic else None,
+        termination_mask_buf if option_critic else None,
+        manager_value_buf if option_critic else None,
+        last_manager_value,
     )
     carry = Carry(obs, hidden, prev_action, prev_reward, prev_turn, option, option_step)
+    term_samples = float(termination_mask_buf.sum())
+    termination_rate = float(
+        (termination_buf * termination_mask_buf).sum() / max(term_samples, 1.0)
+    )
     return (
         rollout,
         carry,
@@ -240,6 +287,7 @@ def collect(
             "noop_frac": noops / (steps * n),
             "turns_per_step": turn_sum / (steps * n),
             "deaths_per_1k": 1000.0 * deaths / (steps * n),
+            "termination_rate": termination_rate,
         },
     )
 
@@ -281,6 +329,61 @@ def option_advantages(advantages: np.ndarray, option_start: np.ndarray) -> np.nd
     return out
 
 
+def option_gae(
+    rewards: np.ndarray,
+    dones: np.ndarray,
+    option_start: np.ndarray,
+    manager_values: np.ndarray,
+    last_manager_value: np.ndarray,
+    gamma: float,
+    lam: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """GAE over options (a semi-MDP: each option has its own discount).
+
+    Fills the advantage and return at each option start; other steps stay
+    zero. The option's reward is the discounted sum of its step rewards and
+    the bootstrap is the manager value at the next start.
+    """
+    steps, n = rewards.shape
+    adv = np.zeros((steps, n), np.float32)
+    ret = np.zeros((steps, n), np.float32)
+    for e in range(n):
+        starts = np.flatnonzero(option_start[:, e] > 0)
+        next_adv = 0.0
+        for i in range(len(starts) - 1, -1, -1):
+            start = int(starts[i])
+            end = int(starts[i + 1]) if i + 1 < len(starts) else steps
+            disc, option_return = 1.0, 0.0
+            for k in range(start, end):
+                option_return += disc * rewards[k, e]
+                disc *= gamma
+            terminal = bool(dones[end - 1, e]) if end - 1 >= start else False
+            if terminal:
+                next_value = 0.0
+            elif end < steps:
+                next_value = manager_values[end, e]
+            else:
+                next_value = last_manager_value[e]
+            delta = option_return + disc * next_value - manager_values[start, e]
+            next_adv = delta + disc * lam * (0.0 if terminal else 1.0) * next_adv
+            adv[start, e] = next_adv
+            ret[start, e] = next_adv + manager_values[start, e]
+    return adv, ret
+
+
+def broadcast_option(values: np.ndarray, option_start: np.ndarray) -> np.ndarray:
+    """Copy each option-start value across the steps of its option."""
+    steps, n = values.shape
+    out = np.zeros_like(values)
+    for e in range(n):
+        current = 0.0
+        for t in range(steps):
+            if option_start[t, e] > 0:
+                current = values[t, e]
+            out[t, e] = current
+    return out
+
+
 def ppo_update(
     model: AscenderNet,
     optimizer: torch.optim.Optimizer,
@@ -302,14 +405,30 @@ def ppo_update(
     model.train()
     steps, n = rollout.actions.shape
     hierarchical = model.cfg.hierarchical
+    option_critic = model.cfg.option_critic
     advantages, returns = compute_gae(
         rollout.rewards, rollout.values, rollout.dones, rollout.last_value, gamma, lam
     )
     adv_mean, adv_std = advantages.mean(), advantages.std() + 1e-8
     advantages = (advantages - adv_mean) / adv_std
-    opt_adv = (
-        option_advantages(advantages, rollout.option_start) if hierarchical else None
-    )
+    if hierarchical:
+        if option_critic:
+            opt_adv, opt_ret = option_gae(
+                rollout.rewards,
+                rollout.dones,
+                rollout.option_start,
+                rollout.manager_values,
+                rollout.last_manager_value,
+                gamma,
+                lam,
+            )
+            step_adv = broadcast_option(opt_adv, rollout.option_start)
+        else:
+            opt_adv = option_advantages(advantages, rollout.option_start)
+            opt_ret = None
+            step_adv = None
+    else:
+        opt_adv = opt_ret = step_adv = None
 
     actions = torch.as_tensor(rollout.actions, device=device)
     old_logprobs = torch.as_tensor(rollout.logprobs, device=device)
@@ -326,6 +445,9 @@ def ppo_update(
         "expert_entropy": [],
         "high_policy_loss": [],
         "option_entropy": [],
+        "termination_loss": [],
+        "termination_entropy": [],
+        "manager_value_loss": [],
     }
     for _ in range(epochs):
         order = rng.permutation(n)
@@ -354,12 +476,21 @@ def ppo_update(
                 mb_start = rollout.option_start[:, idx]
                 mb_high_old = rollout.high_logprobs[:, idx]
                 mb_opt_adv = opt_adv[:, idx]
+                if option_critic:
+                    mb_term = rollout.termination[:, idx]
+                    mb_term_old = rollout.termination_logprobs[:, idx]
+                    mb_term_mask = rollout.termination_mask[:, idx]
+                    mb_step_adv = step_adv[:, idx]
+                    mb_opt_ret = opt_ret[:, idx]
 
             hidden = (
                 None if rollout.initial_hidden is None else rollout.initial_hidden[idx]
             )
             high_losses: list[torch.Tensor] = []
             high_entropies: list[torch.Tensor] = []
+            termination_losses: list[torch.Tensor] = []
+            termination_entropies: list[torch.Tensor] = []
+            manager_value_losses: list[torch.Tensor] = []
             if model.gru is not None:
                 assert hidden is not None
                 hiddens = []
@@ -383,6 +514,19 @@ def ppo_update(
                             high_entropies.append(
                                 high_dist.entropy()[start_mask].mean()
                             )
+                            if option_critic:
+                                manager_v = model.manager_value_estimate(hidden)
+                                manager_target = torch.as_tensor(
+                                    mb_opt_ret[t], device=device
+                                )
+                                manager_value_losses.append(
+                                    (
+                                        0.5
+                                        * ((manager_v - manager_target) ** 2)[
+                                            start_mask
+                                        ]
+                                    ).mean()
+                                )
                         chosen_t = torch.as_tensor(mb_option[t], device=device)
                         x = torch.cat([x, model.option_emb(chosen_t)], dim=-1)
                     hidden = model.gru(x, hidden)
@@ -391,6 +535,28 @@ def ppo_update(
                         rollout.dones[t, idx], device=device
                     ).unsqueeze(-1)
                     hidden = hidden * (1.0 - done)
+                    if option_critic:
+                        term_mask = torch.as_tensor(
+                            mb_term_mask[t], device=device
+                        ).bool()
+                        if term_mask.any():
+                            term_dist = Bernoulli(
+                                logits=model.termination_logits(hidden)
+                            )
+                            new_term = term_dist.log_prob(
+                                torch.as_tensor(mb_term[t], device=device)
+                            )
+                            old_term = torch.as_tensor(mb_term_old[t], device=device)
+                            term_ratio = torch.exp(new_term - old_term)
+                            term_adv = torch.as_tensor(mb_step_adv[t], device=device)
+                            term_loss = -torch.min(
+                                term_ratio * term_adv,
+                                torch.clamp(term_ratio, 1 - clip, 1 + clip) * term_adv,
+                            )
+                            termination_losses.append(term_loss[term_mask].mean())
+                            termination_entropies.append(
+                                term_dist.entropy()[term_mask].mean()
+                            )
                 latent = torch.stack(hiddens).reshape(steps * m, -1)
             else:
                 latent = features.reshape(steps * m, -1)
@@ -420,13 +586,29 @@ def ppo_update(
                 if high_entropies
                 else torch.zeros((), device=device)
             )
+            termination_loss = (
+                torch.stack(termination_losses).mean()
+                if termination_losses
+                else torch.zeros((), device=device)
+            )
+            termination_entropy = (
+                torch.stack(termination_entropies).mean()
+                if termination_entropies
+                else torch.zeros((), device=device)
+            )
+            manager_value_loss = (
+                torch.stack(manager_value_losses).mean()
+                if manager_value_losses
+                else torch.zeros((), device=device)
+            )
             loss = (
                 policy_loss
                 + vf_coef * value_loss
                 - ent_coef * entropy
                 + aux_coef * aux
-                + high_coef * high_loss
-                - ent_coef * high_entropy
+                + high_coef * (high_loss + termination_loss)
+                - ent_coef * (high_entropy + termination_entropy)
+                + vf_coef * manager_value_loss
             )
 
             optimizer.zero_grad()
@@ -446,6 +628,9 @@ def ppo_update(
                 stats["aux_loss"].append(float(aux))
                 stats["high_policy_loss"].append(float(high_loss))
                 stats["option_entropy"].append(float(high_entropy))
+                stats["termination_loss"].append(float(termination_loss))
+                stats["termination_entropy"].append(float(termination_entropy))
+                stats["manager_value_loss"].append(float(manager_value_loss))
                 probs = gate.mean(0)
                 stats["expert_entropy"].append(
                     float(-(probs * torch.log(probs + 1e-9)).sum())

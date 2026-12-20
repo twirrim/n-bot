@@ -94,6 +94,12 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="hierarchical softmax over NLE's structural action groups",
     )
+    p.add_argument(
+        "--option-critic",
+        action="store_true",
+        help="learned option termination plus a manager value head",
+    )
+    p.add_argument("--min-option-length", type=int, default=1)
     p.add_argument("--eval-every", type=int, default=10)
     p.add_argument("--eval-episodes", type=int, default=5)
     p.add_argument("--eval-max-steps", type=int, default=2000)
@@ -134,6 +140,8 @@ def main() -> None:
         option_length=args.option_length,
         option_emb=args.option_emb,
         factored_actions=args.factored_actions,
+        option_critic=args.option_critic,
+        min_option_length=args.min_option_length,
     )
     model = AscenderNet(cfg).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, eps=1e-5)

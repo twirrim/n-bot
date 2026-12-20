@@ -89,6 +89,9 @@ class ModelConfig:
     # Factor the 121-way action distribution into NLE's structural action
     # groups (hierarchical softmax: p(group) * p(action | group)).
     factored_actions: bool = False
+    # Option-critic v2: learned option termination plus a manager value head.
+    option_critic: bool = False
+    min_option_length: int = 1
 
     def to_dict(self) -> dict:
         return asdict(self)

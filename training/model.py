@@ -197,6 +197,14 @@ class AscenderNet(nn.Module):
             self.option_emb = None
             self.high_policy = None
             gru_input = cfg.hidden
+        if cfg.option_critic:
+            if not cfg.hierarchical:
+                raise ValueError("option_critic requires hierarchical=True")
+            self.termination_head = nn.Linear(cfg.hidden, 1)
+            self.manager_value = nn.Linear(cfg.hidden, 1)
+        else:
+            self.termination_head = None
+            self.manager_value = None
         self.gru = nn.GRUCell(gru_input, cfg.hidden) if cfg.recurrent else None
         self.moe = MixtureOfExperts(cfg.hidden, cfg.n_experts, cfg.top_k, cfg.n_actions)
         self.value = nn.Sequential(
@@ -257,6 +265,14 @@ class AscenderNet(nn.Module):
     def high_logits(self, hidden: torch.Tensor) -> torch.Tensor:
         assert self.high_policy is not None
         return self.high_policy(hidden)
+
+    def termination_logits(self, hidden: torch.Tensor) -> torch.Tensor:
+        assert self.termination_head is not None
+        return self.termination_head(hidden).squeeze(-1)
+
+    def manager_value_estimate(self, hidden: torch.Tensor) -> torch.Tensor:
+        assert self.manager_value is not None
+        return self.manager_value(hidden).squeeze(-1)
 
     def forward_step(
         self,

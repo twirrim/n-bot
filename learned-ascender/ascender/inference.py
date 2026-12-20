@@ -121,6 +121,11 @@ class NumpyPolicy:
     def high_logits(self, hidden: np.ndarray) -> np.ndarray:
         return _linear(hidden, self.p["high_policy.weight"], self.p["high_policy.bias"])
 
+    def termination_logits(self, hidden: np.ndarray) -> np.ndarray:
+        return _linear(
+            hidden, self.p["termination_head.weight"], self.p["termination_head.bias"]
+        )[..., 0]
+
     def _encode(
         self,
         obs: dict[str, np.ndarray],
@@ -309,6 +314,16 @@ class NumpyPolicy:
             action = int(rng.choice(len(probs), p=probs))
         if self.cfg.hierarchical:
             self.option_step += 1
+            if (
+                self.cfg.option_critic
+                and self.cfg.min_option_length
+                <= self.option_step
+                < self.cfg.option_length
+            ):
+                stop_prob = _sigmoid(float(self.termination_logits(hidden)[0]))
+                stop = stop_prob > 0.5 if deterministic else rng.random() < stop_prob
+                if stop:
+                    self.option_step = 0
             if self.option_step >= self.cfg.option_length:
                 self.option_step = 0
         return action, hidden
