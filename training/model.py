@@ -205,6 +205,12 @@ class AscenderNet(nn.Module):
         else:
             self.termination_head = None
             self.manager_value = None
+        if cfg.aux_heads:
+            self.aux_hp = nn.Linear(cfg.hidden, 1)
+            self.aux_hunger = nn.Linear(cfg.hidden, 1)
+            self.aux_death = nn.Linear(cfg.hidden, 1)
+        else:
+            self.aux_hp = self.aux_hunger = self.aux_death = None
         self.gru = nn.GRUCell(gru_input, cfg.hidden) if cfg.recurrent else None
         self.moe = MixtureOfExperts(cfg.hidden, cfg.n_experts, cfg.top_k, cfg.n_actions)
         self.value = nn.Sequential(
@@ -273,6 +279,16 @@ class AscenderNet(nn.Module):
     def manager_value_estimate(self, hidden: torch.Tensor) -> torch.Tensor:
         assert self.manager_value is not None
         return self.manager_value(hidden).squeeze(-1)
+
+    def aux_outputs(
+        self, latent: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        assert self.aux_hp is not None
+        return (
+            self.aux_hp(latent).squeeze(-1),
+            self.aux_hunger(latent).squeeze(-1),
+            self.aux_death(latent).squeeze(-1),
+        )
 
     def forward_step(
         self,

@@ -64,6 +64,9 @@ class Rollout:
     termination_mask: np.ndarray | None = None
     manager_values: np.ndarray | None = None
     last_manager_value: np.ndarray | None = None
+    hp_frac: np.ndarray | None = None
+    hunger: np.ndarray | None = None
+    death_soon: np.ndarray | None = None
 
     def __len__(self) -> int:
         return self.actions.shape[0]
@@ -81,6 +84,7 @@ def collect(
     n = vec.n_envs
     hierarchical = model.cfg.hierarchical
     option_critic = model.cfg.option_critic
+    aux_heads = model.cfg.aux_heads
     if carry is None:
         obs = vec.reset()
         carry = Carry(
@@ -114,6 +118,8 @@ def collect(
     termination_logprob_buf = np.zeros((steps, n), np.float32)
     termination_mask_buf = np.zeros((steps, n), np.float32)
     manager_value_buf = np.zeros((steps, n), np.float32)
+    hp_frac_buf = np.zeros((steps, n), np.float32)
+    hunger_buf = np.zeros((steps, n), np.float32)
 
     option = carry.option
     option_step = carry.option_step
@@ -135,6 +141,13 @@ def collect(
         depths = [int(o["blstats"][12]) for o in obs]
         depth_sum += float(np.sum(depths))
         max_depth = max(max_depth, max(depths))
+        if aux_heads:
+            hp = np.array([o["blstats"][10] for o in obs], np.float32)
+            hp_max = np.maximum(
+                np.array([o["blstats"][11] for o in obs], np.float32), 1.0
+            )
+            hp_frac_buf[t] = hp / hp_max
+            hunger_buf[t] = np.array([o["blstats"][21] for o in obs], np.float32) / 6.0
         xp_sum += float(np.sum([o["blstats"][18] for o in obs]))
         turn_sum += float(np.sum(prev_turn))
         noops += int(np.sum(prev_turn <= 0))
@@ -270,6 +283,9 @@ def collect(
         termination_mask_buf if option_critic else None,
         manager_value_buf if option_critic else None,
         last_manager_value,
+        hp_frac_buf if aux_heads else None,
+        hunger_buf if aux_heads else None,
+        death_within(done_buf, model.cfg.aux_death_horizon) if aux_heads else None,
     )
     carry = Carry(obs, hidden, prev_action, prev_reward, prev_turn, option, option_step)
     term_samples = float(termination_mask_buf.sum())
@@ -290,6 +306,15 @@ def collect(
             "termination_rate": termination_rate,
         },
     )
+
+
+def death_within(dones: np.ndarray, horizon: int) -> np.ndarray:
+    """1 at each step if the episode ends within the next ``horizon`` steps."""
+    steps, n = dones.shape
+    out = np.zeros((steps, n), np.float32)
+    for t in range(steps):
+        out[t] = dones[t : t + horizon].max(0)
+    return out
 
 
 def compute_gae(
@@ -398,6 +423,7 @@ def ppo_update(
     vf_coef: float = 0.5,
     ent_coef: float = 0.01,
     aux_coef: float = 0.01,
+    aux_head_coef: float = 0.05,
     high_coef: float = 0.5,
     max_grad_norm: float = 0.5,
     rng: np.random.Generator,
@@ -448,6 +474,7 @@ def ppo_update(
         "termination_loss": [],
         "termination_entropy": [],
         "manager_value_loss": [],
+        "aux_head_loss": [],
     }
     for _ in range(epochs):
         order = rng.permutation(n)
@@ -471,6 +498,16 @@ def ppo_update(
                 dtype=torch.float32,
             )
             features = model.encode(mb_obs_t, pa, pr, pt).view(steps, m, -1)
+            if model.cfg.aux_heads:
+                mb_hp = torch.as_tensor(
+                    rollout.hp_frac[:, idx].reshape(-1), device=device
+                )
+                mb_hunger = torch.as_tensor(
+                    rollout.hunger[:, idx].reshape(-1), device=device
+                )
+                mb_death = torch.as_tensor(
+                    rollout.death_soon[:, idx].reshape(-1), device=device
+                )
             if hierarchical:
                 mb_option = rollout.option[:, idx]
                 mb_start = rollout.option_start[:, idx]
@@ -576,6 +613,17 @@ def ppo_update(
             ).mean()
             value_loss = 0.5 * ((values - mb_returns) ** 2).mean()
             entropy = dist.entropy().mean()
+            if model.aux_hp is not None:
+                aux_hp, aux_hunger, aux_death = model.aux_outputs(latent)
+                aux_head_loss = (
+                    torch.nn.functional.mse_loss(aux_hp, mb_hp)
+                    + torch.nn.functional.mse_loss(aux_hunger, mb_hunger)
+                    + torch.nn.functional.binary_cross_entropy_with_logits(
+                        aux_death, mb_death
+                    )
+                )
+            else:
+                aux_head_loss = torch.zeros((), device=device)
             high_loss = (
                 torch.stack(high_losses).mean()
                 if high_losses
@@ -606,6 +654,7 @@ def ppo_update(
                 + vf_coef * value_loss
                 - ent_coef * entropy
                 + aux_coef * aux
+                + aux_head_coef * aux_head_loss
                 + high_coef * (high_loss + termination_loss)
                 - ent_coef * (high_entropy + termination_entropy)
                 + vf_coef * manager_value_loss
@@ -631,6 +680,7 @@ def ppo_update(
                 stats["termination_loss"].append(float(termination_loss))
                 stats["termination_entropy"].append(float(termination_entropy))
                 stats["manager_value_loss"].append(float(manager_value_loss))
+                stats["aux_head_loss"].append(float(aux_head_loss))
                 probs = gate.mean(0)
                 stats["expert_entropy"].append(
                     float(-(probs * torch.log(probs + 1e-9)).sum())

@@ -92,6 +92,10 @@ class ModelConfig:
     # Option-critic v2: learned option termination plus a manager value head.
     option_critic: bool = False
     min_option_length: int = 1
+    # Auxiliary self-supervised heads on the latent: HP fraction, hunger state
+    # and "death within aux_death_horizon steps". Predictions only.
+    aux_heads: bool = False
+    aux_death_horizon: int = 100
 
     def to_dict(self) -> dict:
         return asdict(self)

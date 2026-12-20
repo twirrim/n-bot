@@ -4,7 +4,7 @@ from ascender.config import ModelConfig
 
 from training.envs import VecNetHack
 from training.model import AscenderNet
-from training.ppo import collect, option_gae, ppo_update
+from training.ppo import collect, death_within, option_gae, ppo_update
 
 
 def test_hierarchical_rollout_and_update_are_finite() -> None:
@@ -72,6 +72,39 @@ def test_option_critic_rollout_and_update_are_finite() -> None:
         assert "manager_value_loss" in metrics
     finally:
         vec.close()
+
+
+def test_aux_heads_rollout_and_update_are_finite() -> None:
+    vec = VecNetHack(2, "val-dwa-law-fem", secret="test", run_id="test")
+    try:
+        model = AscenderNet(ModelConfig(hidden=32, value_hidden=16, aux_heads=True))
+        optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+        rollout, _carry, _stats = collect(model, vec, 8, torch.device("cpu"))
+        assert rollout.hp_frac is not None
+        assert rollout.hunger is not None
+        assert rollout.death_soon is not None
+        metrics = ppo_update(
+            model,
+            optimizer,
+            rollout,
+            device=torch.device("cpu"),
+            epochs=1,
+            minibatch_envs=1,
+            rng=np.random.default_rng(0),
+        )
+        assert all(np.isfinite(value) for value in metrics.values())
+        assert "aux_head_loss" in metrics
+    finally:
+        vec.close()
+
+
+def test_death_within_labels():
+    dones = np.zeros((10, 1), np.float32)
+    dones[5] = 1.0
+    labels = death_within(dones, 3)
+    assert labels[3:6].all()
+    assert not labels[:3].any()
+    assert not labels[6:].any()
 
 
 def test_option_gae_fills_only_starts() -> None:

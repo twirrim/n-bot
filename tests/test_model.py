@@ -105,6 +105,23 @@ def test_option_critic_forward_shapes() -> None:
     assert model.manager_value_estimate(out.hidden).shape == (2,)
 
 
+def test_aux_head_shapes() -> None:
+    cfg = ModelConfig(recurrent=True, hidden=32, aux_heads=True)
+    model = AscenderNet(cfg)
+    hidden = model.initial_hidden(3, torch.device("cpu"))
+    out = model.forward_step(
+        random_obs(),
+        torch.zeros(3, dtype=torch.long),
+        torch.zeros(3),
+        torch.zeros(3),
+        hidden,
+    )
+    hp, hunger, death = model.aux_outputs(out.hidden)
+    assert hp.shape == (3,)
+    assert hunger.shape == (3,)
+    assert death.shape == (3,)
+
+
 def test_hierarchical_needs_recurrence() -> None:
     import pytest
 

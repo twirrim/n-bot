@@ -100,6 +100,12 @@ def parse_args() -> argparse.Namespace:
         help="learned option termination plus a manager value head",
     )
     p.add_argument("--min-option-length", type=int, default=1)
+    p.add_argument(
+        "--aux-heads",
+        action="store_true",
+        help="predict HP, hunger and death-within-H from the latent",
+    )
+    p.add_argument("--aux-head-coef", type=float, default=0.05)
     p.add_argument("--eval-every", type=int, default=10)
     p.add_argument("--eval-episodes", type=int, default=5)
     p.add_argument("--eval-max-steps", type=int, default=2000)
@@ -142,6 +148,7 @@ def main() -> None:
         factored_actions=args.factored_actions,
         option_critic=args.option_critic,
         min_option_length=args.min_option_length,
+        aux_heads=args.aux_heads,
     )
     model = AscenderNet(cfg).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, eps=1e-5)
@@ -222,6 +229,7 @@ def main() -> None:
                 vf_coef=args.vf_coef,
                 ent_coef=args.ent_coef,
                 aux_coef=args.aux_coef,
+                aux_head_coef=args.aux_head_coef,
                 high_coef=args.high_coef,
                 rng=rng,
             )
