@@ -212,6 +212,13 @@ embedding, scored **0.00370 officially** (max 0.01848; 3/15 seeds reached Xp:2,
 one Dlvl:2). Its training mean depth peaked at 1.59, the highest of any run.
 Option entropy stayed at 1.84 against a maximum of ln 8 = 2.08 (minimum 0.88),
 so the manager commits only weakly, but it is not ignoring the options either.
+Factoring the action distribution over NLE's structural action groups
+(hierarchical softmax: group, then action within the group) did not help at
+2M steps: official mean 0.00328 against 0.00370 for the unfactored
+hierarchical baseline, with the no-op fraction unchanged (~0.69) and option
+entropy slightly higher (1.80). The mechanism it was meant to fix did not
+move, so it was recorded as a negative result rather than re-tuned.
+
 That was the submission until the long run below.
 
 The resumable long run of the same hierarchical configuration (300M step
