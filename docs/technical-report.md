@@ -189,7 +189,10 @@ evals (0.0037 at two of four checkpoints). The final policy again collapsed to
 no-op actions, so the checkpoint with the best internal eval (819k steps) was
 exported rather than the last one; that is now the submission. This supports
 the long-horizon credit-assignment hypothesis, but the absolute score is still
-far below the 0.1122 symbolic baseline.
+far below the 0.1122 symbolic baseline. Pushing the horizon further (gamma
+0.9995 and lambda 0.99) was worse: 0.00103 officially, with entropy staying
+near 3.85 instead of sharpening. Gamma 0.999 / lambda 0.95 remains the best
+tested horizon.
 
 Mixture-of-experts did not help at this scale: 4 experts with top-2 routing
 (gamma 0.999, otherwise identical) scored 0 at all four internal evals, peaked

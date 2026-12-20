@@ -202,3 +202,36 @@ only on the official batch.
 - NLE reuses observation buffers; `select_obs` copies them. Do not revert that
   to views, or the score/turn delta features silently become zero.
 - The dashboard reads TensorBoard event files and never writes to run dirs.
+
+## 7. Progress after this round (2026-12-20)
+
+Every item A-D has been attempted; E is pending.
+
+| Task | State | Evidence |
+|---|---|---|
+| A action factorization | implemented, **negative** | official 0.00328 vs 0.00370 baseline; no-op fraction unchanged (~0.69) |
+| B option-critic | implemented, **negative** | official 0.0; entropy collapsed to ~2.3 |
+| C auxiliary heads | implemented, **neutral** | official 0.00349; heads learned (loss 0.32 -> 0.14) but the policy did not improve |
+| C gamma/lambda ablation | run, **negative** | official 0.00103 with gamma 0.9995 / lambda 0.99 |
+| D comparison script | implemented | `scripts/compare_checkpoints.py`, run on the candidate checkpoints |
+| E next long run | pending | the previous long run was stopped at 155.7M steps |
+
+Best results to beat: the long run's 56.3M checkpoint at **0.00677**
+official (current submission). The best 2M-step run is the plain
+hierarchical gamma-999 policy at 0.00370.
+
+What this round established:
+
+- No single-change variant (factored actions, option-critic, auxiliary
+  heads, a longer horizon) beat the plain hierarchical gamma-999 policy.
+  Gains have come only from training that config longer.
+- The late no-op collapse and weak option commitment recur in every variant.
+- Run-to-run variance is still larger than most effects. Use the archived
+  official JSONs in `experiments/results/` and the random-objective comparison
+  before promoting anything.
+
+Recommended next step for E: do not launch another 300M-step run of a
+losing variant. Either resume `ppo-gru-hier-long` from 155.7M steps (best
+config, already trained), or spend the next long run on a structural change
+with a plausible mechanism, such as an explicit visited-map memory or
+multi-identity training.
