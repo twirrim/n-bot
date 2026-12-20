@@ -224,6 +224,13 @@ option-level GAE) was worse: **0.0 officially**, every seed dead on Dlvl:1,
 with the policy entropy falling to ~2.3. The manager objective appears to
 have destabilised the shared recurrent policy rather than improving it.
 
+Auxiliary survival heads (HP fraction, hunger, death within 100 steps,
+coefficient 0.05) were neutral: **0.00349 officially** against 0.00370 for the
+plain hierarchy, with 1 seed at Dlvl:2 and 2 at Xp:2. The heads themselves
+learned (their loss fell from 0.32 to 0.14), so the failure is not that the
+auxiliary task was unlearnable; it simply did not improve the policy at this
+scale.
+
 That was the submission until the long run below.
 
 The resumable long run of the same hierarchical configuration (300M step
