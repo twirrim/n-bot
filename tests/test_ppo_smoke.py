@@ -98,6 +98,29 @@ def test_aux_heads_rollout_and_update_are_finite() -> None:
         vec.close()
 
 
+def test_map_memory_rollout_and_update_are_finite() -> None:
+    vec = VecNetHack(2, "val-dwa-law-fem", secret="test", run_id="test")
+    try:
+        model = AscenderNet(ModelConfig(hidden=32, value_hidden=16, map_memory=True))
+        optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+        rollout, carry, _stats = collect(model, vec, 8, torch.device("cpu"))
+        assert rollout.obs["mem_glyph"].shape == (8, 2, 21, 21)
+        assert rollout.obs["mem_visited"].dtype == np.uint8
+        assert carry.memory is not None and len(carry.memory) == 2
+        metrics = ppo_update(
+            model,
+            optimizer,
+            rollout,
+            device=torch.device("cpu"),
+            epochs=1,
+            minibatch_envs=1,
+            rng=np.random.default_rng(0),
+        )
+        assert all(np.isfinite(value) for value in metrics.values())
+    finally:
+        vec.close()
+
+
 def test_death_within_labels():
     dones = np.zeros((10, 1), np.float32)
     dones[5] = 1.0

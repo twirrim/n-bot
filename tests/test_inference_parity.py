@@ -153,6 +153,40 @@ def test_numpy_matches_torch_option_critic(tmp_path) -> None:
     )
 
 
+def test_numpy_matches_torch_map_memory(tmp_path) -> None:
+    cfg = ModelConfig(recurrent=True, n_experts=1, top_k=1, hidden=64, map_memory=True)
+    model = AscenderNet(cfg)
+    model.eval()
+    obs = random_obs(1, memory=True)
+    hidden = model.initial_hidden(1, torch.device("cpu"))
+    with torch.no_grad():
+        out = model.forward_step(
+            obs,
+            torch.tensor([7]),
+            torch.tensor([0.3]),
+            torch.tensor([0.5]),
+            hidden,
+        )
+
+    export(model, cfg, tmp_path)
+    policy = NumpyPolicy.load(tmp_path)
+    np_obs = {key: value.numpy()[0] for key, value in obs.items()}
+    logits, value, np_hidden = policy.forward(
+        np_obs,
+        7,
+        0.3,
+        0.5,
+        policy.initial_hidden(),
+        None,
+        obs["mem_glyph"].numpy()[0],
+        obs["mem_visited"].numpy()[0],
+    )
+
+    assert np.allclose(logits, out.logits[0].numpy(), atol=1e-3)
+    assert np.allclose(value, out.value[0].item(), atol=1e-3)
+    assert np.allclose(np_hidden, out.hidden.numpy(), atol=1e-3)
+
+
 def test_numpy_matches_torch_feedforward(tmp_path) -> None:
     cfg = ModelConfig(recurrent=False, n_experts=1, top_k=1, hidden=64)
     model = AscenderNet(cfg)

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 import torch
 from ascender.config import ACTION_VOCAB
+from ascender.memory import MapMemory
 from torch.distributions import Bernoulli, Categorical
 
 from training.model import AscenderNet
@@ -41,6 +42,7 @@ class Carry:
     prev_turn: np.ndarray
     option: np.ndarray | None = None
     option_step: np.ndarray | None = None
+    memory: list | None = None
 
 
 @dataclass
@@ -85,6 +87,7 @@ def collect(
     hierarchical = model.cfg.hierarchical
     option_critic = model.cfg.option_critic
     aux_heads = model.cfg.aux_heads
+    map_memory = model.cfg.map_memory
     if carry is None:
         obs = vec.reset()
         carry = Carry(
@@ -97,12 +100,18 @@ def collect(
     if hierarchical and carry.option is None:
         carry.option = np.zeros(n, np.int64)
         carry.option_step = np.zeros(n, np.int64)
+    if map_memory and carry.memory is None:
+        carry.memory = [MapMemory(model.cfg.memory_crop) for _ in range(n)]
 
     first = carry.obs[0]
     obs_buf = {
         key: np.zeros((steps, n) + first[key].shape, dtype=first[key].dtype)
         for key in OBS_KEYS
     }
+    if map_memory:
+        crop = model.cfg.memory_crop
+        obs_buf["mem_glyph"] = np.zeros((steps, n, crop, crop), np.int16)
+        obs_buf["mem_visited"] = np.zeros((steps, n, crop, crop), np.uint8)
     prev_action_buf = np.zeros((steps, n), np.int64)
     prev_reward_buf = np.zeros((steps, n), np.float32)
     prev_turn_buf = np.zeros((steps, n), np.float32)
@@ -152,6 +161,18 @@ def collect(
         turn_sum += float(np.sum(prev_turn))
         noops += int(np.sum(prev_turn <= 0))
         batch = stack_obs(obs)
+        if map_memory:
+            crop = model.cfg.memory_crop
+            mem_glyph = np.zeros((n, crop, crop), np.int16)
+            mem_visited = np.zeros((n, crop, crop), np.uint8)
+            for i in range(n):
+                memory = carry.memory[i]
+                memory.update(obs[i]["glyphs"], obs[i]["blstats"])
+                glyph_crop, visited_crop = memory.crop(obs[i]["blstats"])
+                mem_glyph[i] = glyph_crop
+                mem_visited[i] = visited_crop
+            batch["mem_glyph"] = mem_glyph
+            batch["mem_visited"] = mem_visited
         pa = torch.as_tensor(prev_action, device=device)
         pr = torch.as_tensor(prev_reward, device=device, dtype=torch.float32)
         pt = torch.as_tensor(prev_turn, device=device, dtype=torch.float32)
@@ -179,7 +200,7 @@ def collect(
         actions = dist.sample()
         logprobs = dist.log_prob(actions)
 
-        for key in OBS_KEYS:
+        for key in batch:
             obs_buf[key][t] = batch[key]
         prev_action_buf[t] = prev_action
         prev_reward_buf[t] = prev_reward
@@ -198,6 +219,10 @@ def collect(
         done_buf[t] = done_arr
         total_reward += float(np.sum(rewards))
         deaths += int(done_arr.sum())
+        if map_memory:
+            for i in range(n):
+                if done_arr[i] > 0:
+                    carry.memory[i] = MapMemory(model.cfg.memory_crop)
 
         hidden = out.hidden
         if hidden is not None:
@@ -237,7 +262,20 @@ def collect(
         obs = next_obs
 
     # Bootstrap the slice boundary without advancing the carried hidden state.
-    last_batch = to_tensor(stack_obs(obs), device)
+    last_raw = stack_obs(obs)
+    if map_memory:
+        crop = model.cfg.memory_crop
+        mem_glyph = np.zeros((n, crop, crop), np.int16)
+        mem_visited = np.zeros((n, crop, crop), np.uint8)
+        for i in range(n):
+            memory = carry.memory[i]
+            memory.update(obs[i]["glyphs"], obs[i]["blstats"])
+            glyph_crop, visited_crop = memory.crop(obs[i]["blstats"])
+            mem_glyph[i] = glyph_crop
+            mem_visited[i] = visited_crop
+        last_raw["mem_glyph"] = mem_glyph
+        last_raw["mem_visited"] = mem_visited
+    last_batch = to_tensor(last_raw, device)
     last_option = None
     if hierarchical:
         # If an option just expired, the next step draws a fresh one; sample it
@@ -287,7 +325,16 @@ def collect(
         hunger_buf if aux_heads else None,
         death_within(done_buf, model.cfg.aux_death_horizon) if aux_heads else None,
     )
-    carry = Carry(obs, hidden, prev_action, prev_reward, prev_turn, option, option_step)
+    carry = Carry(
+        obs,
+        hidden,
+        prev_action,
+        prev_reward,
+        prev_turn,
+        option,
+        option_step,
+        carry.memory,
+    )
     term_samples = float(termination_mask_buf.sum())
     termination_rate = float(
         (termination_buf * termination_mask_buf).sum() / max(term_samples, 1.0)

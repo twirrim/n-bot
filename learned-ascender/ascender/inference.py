@@ -25,6 +25,7 @@ from .config import (
     action_groups,
     allowed_actions,
 )
+from .memory import MapMemory
 
 _ALLOWED = np.array(allowed_actions(), dtype=bool)
 
@@ -100,6 +101,7 @@ class NumpyPolicy:
         self.option = 0
         self.option_step = 0
         self.group_ids, self.n_groups = action_groups()
+        self.memory = MapMemory(cfg.memory_crop) if cfg.map_memory else None
 
     @classmethod
     def load(cls, root: str | Path) -> NumpyPolicy:
@@ -117,6 +119,8 @@ class NumpyPolicy:
     def reset(self) -> None:
         self.option = 0
         self.option_step = 0
+        if self.memory is not None:
+            self.memory.reset()
 
     def high_logits(self, hidden: np.ndarray) -> np.ndarray:
         return _linear(hidden, self.p["high_policy.weight"], self.p["high_policy.bias"])
@@ -132,6 +136,8 @@ class NumpyPolicy:
         prev_action: int,
         prev_reward: float,
         prev_turn: float,
+        mem_glyph: np.ndarray | None = None,
+        mem_visited: np.ndarray | None = None,
     ):
         p = self.p
         glyphs = np.clip(obs["glyphs"].astype(np.int64), 0, GLYPH_VOCAB - 1)[None]
@@ -201,20 +207,49 @@ class NumpyPolicy:
         reward_feat = np.array([np.arcsinh(prev_reward / 8.0)], dtype=np.float32)
         turn_feat = np.array([prev_turn], dtype=np.float32)
 
-        fused = np.concatenate(
-            [
-                map_feat,
-                inv_feat[None],
-                msg_feat[None],
-                stats_feat[None],
-                cursor[None],
-                misc[None],
-                action_feat[None],
-                reward_feat[None],
-                turn_feat[None],
-            ],
-            axis=-1,
-        )
+        parts = [
+            map_feat,
+            inv_feat[None],
+            msg_feat[None],
+            stats_feat[None],
+            cursor[None],
+            misc[None],
+            action_feat[None],
+            reward_feat[None],
+            turn_feat[None],
+        ]
+        if self.cfg.map_memory:
+            mem = p["encoder.memory.glyph_emb.weight"][
+                np.clip(np.asarray(mem_glyph, np.int64), 0, GLYPH_VOCAB - 1)
+            ]
+            mem = np.concatenate(
+                [mem, np.asarray(mem_visited, np.float32)[..., None]], axis=-1
+            ).transpose(2, 0, 1)[None]
+            mem = _relu(
+                _conv2d(
+                    mem,
+                    p["encoder.memory.conv.0.weight"],
+                    p["encoder.memory.conv.0.bias"],
+                )
+            )
+            mem = _max_pool2(mem)
+            mem = _relu(
+                _conv2d(
+                    mem,
+                    p["encoder.memory.conv.3.weight"],
+                    p["encoder.memory.conv.3.bias"],
+                )
+            )
+            mem = _max_pool2(mem)
+            mem_feat = _relu(
+                _linear(
+                    mem.reshape(1, -1),
+                    p["encoder.memory.fc.weight"],
+                    p["encoder.memory.fc.bias"],
+                )
+            )
+            parts.append(mem_feat)
+        fused = np.concatenate(parts, axis=-1)
         return _relu(_linear(fused, p["encoder.proj.weight"], p["encoder.proj.bias"]))
 
     def _gru(self, x: np.ndarray, h: np.ndarray) -> np.ndarray:
@@ -236,9 +271,13 @@ class NumpyPolicy:
         prev_turn: float,
         hidden: np.ndarray | None,
         option: int | None = None,
+        mem_glyph: np.ndarray | None = None,
+        mem_visited: np.ndarray | None = None,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
         p = self.p
-        latent = self._encode(obs, prev_action, prev_reward, prev_turn)
+        latent = self._encode(
+            obs, prev_action, prev_reward, prev_turn, mem_glyph, mem_visited
+        )
         if self.cfg.recurrent:
             if self.cfg.hierarchical:
                 if option is None:
@@ -297,6 +336,10 @@ class NumpyPolicy:
                 self.option = int(np.argmax(high[0]))
             else:
                 self.option = int(rng.choice(high.shape[-1], p=_softmax(high)[0]))
+        mem_glyph = mem_visited = None
+        if self.memory is not None:
+            self.memory.update(obs["glyphs"], obs["blstats"])
+            mem_glyph, mem_visited = self.memory.crop(obs["blstats"])
         logits, _, hidden = self.forward(
             obs,
             prev_action,
@@ -304,6 +347,8 @@ class NumpyPolicy:
             prev_turn,
             hidden,
             self.option if self.cfg.hierarchical else None,
+            mem_glyph,
+            mem_visited,
         )
         if deterministic:
             action = int(np.argmax(logits))

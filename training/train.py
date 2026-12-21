@@ -106,6 +106,11 @@ def parse_args() -> argparse.Namespace:
         help="predict HP, hunger and death-within-H from the latent",
     )
     p.add_argument("--aux-head-coef", type=float, default=0.05)
+    p.add_argument(
+        "--map-memory",
+        action="store_true",
+        help="feed an egocentric crop of the remembered per-level map",
+    )
     p.add_argument("--eval-every", type=int, default=10)
     p.add_argument("--eval-episodes", type=int, default=5)
     p.add_argument("--eval-max-steps", type=int, default=2000)
@@ -149,6 +154,7 @@ def main() -> None:
         option_critic=args.option_critic,
         min_option_length=args.min_option_length,
         aux_heads=args.aux_heads,
+        map_memory=args.map_memory,
     )
     model = AscenderNet(cfg).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, eps=1e-5)

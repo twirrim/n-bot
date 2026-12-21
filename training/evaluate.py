@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import torch
+from ascender.memory import MapMemory
 from nethackers.arena.environment import make_environment
 from nethackers.arena.seeds import trajectory_spec
 
@@ -36,6 +37,7 @@ def evaluate(
         prev_turn = 0.0
         option = 0
         option_step = 0
+        memory = MapMemory(model.cfg.memory_crop) if model.cfg.map_memory else None
         last_score = int(obs["blstats"][9])
         last_time = int(obs["blstats"][20])
         steps = 0
@@ -48,6 +50,11 @@ def evaluate(
             last_score = score
             last_time = turn
             batch = {key: value[None] for key, value in obs.items()}
+            if memory is not None:
+                memory.update(obs["glyphs"], obs["blstats"])
+                glyph_crop, visited_crop = memory.crop(obs["blstats"])
+                batch["mem_glyph"] = glyph_crop[None]
+                batch["mem_visited"] = visited_crop[None]
             option_t = None
             if model.cfg.hierarchical:
                 if option_step == 0:

@@ -96,6 +96,13 @@ class ModelConfig:
     # and "death within aux_death_horizon steps". Predictions only.
     aux_heads: bool = False
     aux_death_horizon: int = 100
+    # Explicit per-level map memory (remembered glyphs + visited mask around
+    # the player) fed to the encoder as an extra modality.
+    map_memory: bool = False
+    memory_crop: int = 21
+    memory_emb: int = 16
+    memory_out: int = 128
+    memory_channels: tuple[int, int] = (32, 32)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -104,4 +111,7 @@ class ModelConfig:
     def from_dict(cls, data: dict) -> ModelConfig:
         data = dict(data)
         data["map_channels"] = tuple(data.get("map_channels", cls.map_channels))
+        data["memory_channels"] = tuple(
+            data.get("memory_channels", cls.memory_channels)
+        )
         return cls(**data)

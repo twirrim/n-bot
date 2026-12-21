@@ -105,6 +105,21 @@ def test_option_critic_forward_shapes() -> None:
     assert model.manager_value_estimate(out.hidden).shape == (2,)
 
 
+def test_map_memory_forward_shapes() -> None:
+    cfg = ModelConfig(recurrent=True, hidden=32, map_memory=True)
+    model = AscenderNet(cfg)
+    hidden = model.initial_hidden(3, torch.device("cpu"))
+    out = model.forward_step(
+        random_obs(3, memory=True),
+        torch.zeros(3, dtype=torch.long),
+        torch.zeros(3),
+        torch.zeros(3),
+        hidden,
+    )
+    assert out.logits.shape == (3, cfg.n_actions)
+    assert torch.isfinite(out.logits).all()
+
+
 def test_aux_head_shapes() -> None:
     cfg = ModelConfig(recurrent=True, hidden=32, aux_heads=True)
     model = AscenderNet(cfg)

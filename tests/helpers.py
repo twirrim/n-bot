@@ -10,11 +10,11 @@ from ascender.config import (
 )
 
 
-def random_obs(batch: int = 3) -> dict[str, torch.Tensor]:
+def random_obs(batch: int = 3, memory: bool = False) -> dict[str, torch.Tensor]:
     rng = np.random.default_rng(0)
     inv_glyphs = rng.integers(0, GLYPH_VOCAB - 1, (batch, 55)).astype(np.int16)
     inv_glyphs[:, 4:] = EMPTY_INV_GLYPH
-    return {
+    obs = {
         "glyphs": torch.as_tensor(
             rng.integers(0, GLYPH_VOCAB, (batch, MAP_ROWS, MAP_COLS))
         ),
@@ -28,3 +28,9 @@ def random_obs(batch: int = 3) -> dict[str, torch.Tensor]:
         "tty_cursor": torch.as_tensor(rng.integers(0, 24, (batch, 2))),
         "misc": torch.as_tensor(rng.integers(0, 5, (batch, 3))),
     }
+    if memory:
+        obs["mem_glyph"] = torch.as_tensor(
+            rng.integers(0, GLYPH_VOCAB, (batch, 21, 21))
+        )
+        obs["mem_visited"] = torch.as_tensor(rng.integers(0, 2, (batch, 21, 21)))
+    return obs

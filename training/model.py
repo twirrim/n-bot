@@ -40,6 +40,31 @@ def _asinh(x: torch.Tensor, scale: float) -> torch.Tensor:
     return torch.asinh(x / scale)
 
 
+class MemoryEncoder(nn.Module):
+    """Encodes the egocentric crop of the remembered level map."""
+
+    def __init__(self, cfg: ModelConfig) -> None:
+        super().__init__()
+        c1, c2 = cfg.memory_channels
+        self.glyph_emb = nn.Embedding(GLYPH_VOCAB, cfg.memory_emb)
+        self.conv = nn.Sequential(
+            nn.Conv2d(cfg.memory_emb + 1, c1, 3, padding=1),
+            nn.ReLU(),
+            nn.MaxPool2d(2),
+            nn.Conv2d(c1, c2, 3, padding=1),
+            nn.ReLU(),
+            nn.MaxPool2d(2),
+        )
+        pooled = cfg.memory_crop // 4
+        self.fc = nn.Linear(c2 * pooled * pooled, cfg.memory_out)
+
+    def forward(self, glyph: torch.Tensor, visited: torch.Tensor) -> torch.Tensor:
+        x = self.glyph_emb(glyph.long().clamp(0, GLYPH_VOCAB - 1))
+        x = torch.cat([x, visited.float().unsqueeze(-1)], dim=-1).permute(0, 3, 1, 2)
+        x = self.conv(x)
+        return F.relu(self.fc(x.flatten(1)))
+
+
 class ObservationEncoder(nn.Module):
     def __init__(self, cfg: ModelConfig) -> None:
         super().__init__()
@@ -73,6 +98,8 @@ class ObservationEncoder(nn.Module):
 
         self.prev_action_emb = nn.Embedding(ACTION_VOCAB, cfg.prev_action_emb)
 
+        self.memory = MemoryEncoder(cfg) if cfg.map_memory else None
+
         self.out_dim = (
             cfg.map_out
             + cfg.inv_out
@@ -83,6 +110,7 @@ class ObservationEncoder(nn.Module):
             + 3  # misc
             + 1  # previous reward
             + 1  # previous action advanced the turn counter
+            + (cfg.memory_out if cfg.map_memory else 0)
         )
         self.proj = nn.Linear(self.out_dim, cfg.hidden)
 
@@ -133,21 +161,20 @@ class ObservationEncoder(nn.Module):
         reward_feat = _asinh(prev_reward.float(), 8.0).unsqueeze(-1)
         turn_feat = prev_turn.float().unsqueeze(-1)
 
-        fused = torch.cat(
-            [
-                map_feat,
-                inv_feat,
-                msg_feat,
-                stats_feat,
-                cursor,
-                misc,
-                action_feat,
-                reward_feat,
-                turn_feat,
-            ],
-            dim=-1,
-        )
-        return F.relu(self.proj(fused))
+        parts = [
+            map_feat,
+            inv_feat,
+            msg_feat,
+            stats_feat,
+            cursor,
+            misc,
+            action_feat,
+            reward_feat,
+            turn_feat,
+        ]
+        if self.memory is not None:
+            parts.append(self.memory(obs["mem_glyph"], obs["mem_visited"]))
+        return F.relu(self.proj(torch.cat(parts, dim=-1)))
 
 
 class MixtureOfExperts(nn.Module):
